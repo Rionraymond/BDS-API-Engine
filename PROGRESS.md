@@ -237,3 +237,12 @@ Branch: main
 ## CI efficiency improvement — 2026-12-29
 - Added GitHub Actions cache for Cargo registry/git dependencies, Rust target artifacts, and the `wasm-pack` binary.
 - The complete validation sequence remains unchanged: Rust tests, browser tests, and production build still run on every push/PR. Cache only avoids repeated downloads/compilation; it does not skip tests.
+
+
+## Unified converter integration — 2026-12-29
+- Added a dedicated Converter page to the Vite production build and linked it from the existing player.
+- Added native FLAC metadata parsing for STREAMINFO, Vorbis Comments, and PICTURE blocks. Common tags, repeated tag values, source technical information, and bounded album artwork are represented in BDS1 JSON metadata; the 1 MiB BDS1 metadata ceiling is enforced.
+- Integrated the WebAssembly FLAC decoder in the existing conversion worker. Stereo native FLAC now follows FLAC → normalized PCM → existing Rust/WASM BDS stream encoder, selecting BDS4 below 192 kHz and BDS8 at 192 kHz or above. Source bit depth is recorded; BDS output uses 16-bit for source depths up to 16 and 24-bit for higher depths.
+- The converter UI exposes WAV, DSF, FLAC → BDS and BDS → WAV through the same worker. Existing playback path remains separate and unchanged.
+- Initial FLAC implementation is intentionally bounded: native FLAC only (not Ogg FLAC), stereo only, 256 MiB input/output caps, and no automatic multichannel downmix. Artwork is omitted if it would exceed the BDS1 metadata budget.
+- Automated FLAC metadata parser tests were added. This feature branch still requires CI validation; no successful integration build or end-to-end FLAC fixture conversion is claimed yet.
