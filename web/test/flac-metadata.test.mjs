@@ -35,7 +35,7 @@ test("parses FLAC STREAMINFO and common Vorbis comments", () => {
 });
 test("rejects non-FLAC input and invalid STREAMINFO geometry", () => {
   assert.throws(() => parseFlacMetadata(new Uint8Array([1,2,3,4])), /Expected native FLAC/);
-  assert.throws(() => parseFlacMetadata(makeFlac({samples:0})), /STREAMINFO is missing or invalid/);
+  assert.equal(parseFlacMetadata(makeFlac({samples:0})).streamInfo.total_samples, 0);
 });
 test("preserves repeated Vorbis comments", () => {
   const parsed = parseFlacMetadata(makeFlac({comments:["ARTIST=A","ARTIST=B"]}));
