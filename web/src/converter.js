@@ -29,7 +29,7 @@ input.addEventListener("change", () => {
   if (activeUrl) URL.revokeObjectURL(activeUrl);
   activeUrl = null;
 });
-convertButton.addEventListener("click", () => {
+convertButton.addEventListener("click", async () => {
   const file = input.files?.[0];
   if (!file || busy) return;
   busy = true;
@@ -37,7 +37,31 @@ convertButton.addEventListener("click", () => {
   download.hidden = true;
   status.textContent = "Preparing audio engine…";
   progressFill.style.width = "0%";
-  worker.postMessage({ type: "encode", file });
+
+  let outputHandle = null;
+  if (typeof window.showSaveFilePicker === "function") {
+    try {
+      outputHandle = await window.showSaveFilePicker({
+        suggestedName: outputName(file),
+        types: [{
+          description: file.name.toLowerCase().endsWith(".bds") ? "WAVE audio" : "BDS audio",
+          accept: file.name.toLowerCase().endsWith(".bds")
+            ? { "audio/wav": [".wav"] }
+            : { "application/octet-stream": [".bds"] },
+        }],
+      });
+    } catch (error) {
+      busy = false;
+      convertButton.disabled = !input.files?.length;
+      if (error?.name === "AbortError") {
+        status.textContent = "Save dialog cancelled; no conversion was started.";
+      } else {
+        status.textContent = "Could not open the save dialog: " + (error?.message || String(error));
+      }
+      return;
+    }
+  }
+  worker.postMessage({ type: "encode", file, outputHandle });
 });
 worker.addEventListener("message", (event) => {
   const message = event.data;
@@ -48,13 +72,19 @@ worker.addEventListener("message", (event) => {
     busy = false;
     convertButton.disabled = !input.files?.length;
     if (activeUrl) URL.revokeObjectURL(activeUrl);
-    activeUrl = URL.createObjectURL(message.blob);
-    download.href = activeUrl;
-    download.download = outputName(input.files[0]);
-    download.textContent = `Download ${download.download} · ${message.sizeLabel}`;
-    download.hidden = false;
+    activeUrl = null;
+    if (message.savedDirectly) {
+      download.hidden = true;
+      status.textContent = (message.detail || "Conversion complete.") + " · Saved directly to " + message.fileName;
+    } else {
+      activeUrl = URL.createObjectURL(message.blob);
+      download.href = activeUrl;
+      download.download = outputName(input.files[0]);
+      download.textContent = `Download ${download.download} · ${message.sizeLabel}`;
+      download.hidden = false;
+      status.textContent = message.detail || "Conversion complete.";
+    }
     progressFill.style.width = "100%";
-    status.textContent = message.detail || "Conversion complete.";
   } else if (message.type === "cancelled") {
     busy = false;
     convertButton.disabled = !input.files?.length;
