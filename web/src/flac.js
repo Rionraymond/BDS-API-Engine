@@ -106,7 +106,7 @@ export function parseFlacMetadata(input) {
       pictures.push(parsePicture(block));
     }
   }
-  if (!streamInfo || streamInfo.sample_rate < 1 || streamInfo.total_samples < 1) {
+  if (!streamInfo || streamInfo.sample_rate < 1) {
     throw new Error("FLAC STREAMINFO is missing or invalid.");
   }
   const tags = comments.tags;
