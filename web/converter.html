@@ -40,7 +40,7 @@
           <li>FLAC/Ogg FLAC (mono, stereo or up to 8 channels) → streamed PCM → stereo BDS, with Vorbis comments and embedded artwork imported into metadata.</li>
           <li>BDS1 → PCM WAV using the BDS decoder.</li>
         </ul>
-        <p>FLAC audio is decoded incrementally and large output is streamed to a selected file or temporary browser storage. Mono/multichannel sources are mapped to stereo; LFE is omitted and a fixed headroom mix prevents coherent-sum clipping. BDS1 metadata is limited to 16 MiB because the current application enforces that safe allocation budget; artwork is retained when it fits.</p>
+        <p>FLAC audio is decoded incrementally and large output is streamed to a selected file or temporary browser storage. Mono/multichannel sources are mapped to stereo; LFE is omitted and fixed headroom normalization prevents coherent-sum clipping. BDS1 metadata is limited to 16 MiB by the current application budget; artwork is retained when it fits. If browser file storage is unavailable, the in-memory fallback depends on available device memory.</p>
       </section>
     </main>
     <script type="module" src="./src/converter.js"></script>
