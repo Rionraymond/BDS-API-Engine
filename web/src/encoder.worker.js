@@ -370,8 +370,7 @@ async function encodeFlac({ file }) {
     if (parsed.streamInfo.channels !== 2) {
       throw new Error("FLAC-to-BDS currently requires stereo input; multichannel downmix is not applied automatically.");
     }
-    if (parsed.streamInfo.sample_rate !== parsed.streamInfo.sample_rate
-        || parsed.streamInfo.sample_rate < 1) throw new Error("Invalid FLAC sample rate.");
+    if (parsed.streamInfo.sample_rate < 1) throw new Error("Invalid FLAC sample rate.");
     decoder = new FLACDecoder();
     await decoder.ready;
     const decoded = await decoder.decodeFile(input);
