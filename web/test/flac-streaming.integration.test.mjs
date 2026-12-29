@@ -109,9 +109,9 @@ async function convertFixtureToBds(fixture) {
   try {
     // Irregular 257-byte reads exercise streaming frame boundaries.
     for (let offset = 0; offset < sourceBytes.length; offset += 257) {
-      consume(decoder.decode(sourceBytes.subarray(offset, Math.min(sourceBytes.length, offset + 257))));
+      consume(await decoder.decode(sourceBytes.subarray(offset, Math.min(sourceBytes.length, offset + 257))));
     }
-    consume(decoder.flush());
+    consume(await decoder.flush());
     assert.equal(decodedFrames, expectedFrames, "FLAC decoder sample count");
     assert.equal(encoderInputFrames, expectedFrames, "BDS encoder input frame count");
     assert.ok(maxAbs <= 1, "normalized/downmixed PCM remains within [-1, 1]");
