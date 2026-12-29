@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#090a0d" />
+    <meta name="description" content="Local BDS audio converter for WAV, DSF, FLAC and BDS files." />
+    <title>BDS Studio · Converter</title>
+    <link rel="stylesheet" href="./src/converter.css" />
+  </head>
+  <body>
+    <main class="converter-shell">
+      <header class="topbar">
+        <a class="brand" href="./index.html"><span class="brand-mark">B</span><span>BDS <b>STUDIO</b></span></a>
+        <a class="back-link" href="./player.html">Open player</a>
+      </header>
+      <section class="intro">
+        <p class="eyebrow">UNIFIED AUDIO ENGINE</p>
+        <h1>Audio Converter</h1>
+        <p>Convert WAV, DSF and FLAC to BDS1, or decode BDS1 to PCM WAV. Processing stays on this device.</p>
+      </section>
+      <section class="converter-card">
+        <label class="drop-zone" for="source-file">
+          <span class="drop-icon">＋</span>
+          <strong id="file-label">Choose an audio file</strong>
+          <span>Supported input: .wav · .dsf · .flac · .bds</span>
+        </label>
+        <input id="source-file" type="file" accept=".wav,.dsf,.flac,.bds,audio/wav,audio/flac" />
+        <div class="selected-file" id="selected-file">No file selected</div>
+        <button id="convert" disabled>Start conversion</button>
+        <div class="progress-track" aria-hidden="true"><div id="progress-fill"></div></div>
+        <p id="status" role="status" aria-live="polite">Select a file to begin.</p>
+        <a id="download" hidden>Download converted file</a>
+      </section>
+      <section class="notes">
+        <h2>Current conversion paths</h2>
+        <ul>
+          <li>WAV PCM → BDS4/BDS8 using the native Rust/WASM encoder.</li>
+          <li>DSF DSD64/128/256/512 → PCM → BDS8.</li>
+          <li>FLAC stereo → PCM → BDS, with Vorbis comments and supported embedded artwork copied into BDS metadata.</li>
+          <li>BDS1 → PCM WAV using the BDS decoder.</li>
+        </ul>
+        <p>Initial FLAC conversion uses bounded in-memory input/output (256 MiB each). Stereo only; no automatic multichannel downmix. BDS1 metadata is limited to 1 MiB. FLAC artwork is embedded only when it fits the metadata budget.</p>
+      </section>
+    </main>
+    <script type="module" src="./src/converter.js"></script>
+  </body>
+</html>
