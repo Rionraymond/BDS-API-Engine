@@ -17,7 +17,7 @@
 5. Preserved the existing destination LICENSE.
 6. Prepared a destination tree and migration commit.
 7. Updated destination `main` with a non-force fast-forward ref update.
-8. Verified the destination tree and started a fresh CI run.
+8. Verified the destination tree contains all 49 files (48 migrated source files plus this log). The workflow is present and configured for pushes to `main`; a destination Actions run has not yet appeared in the runs listing at the time of this log update.
 
 ## Migration scope
 All 48 tracked files from source commit `91ee33e74d80ded06e29bae4668f18cc5b502917` are included, including:
