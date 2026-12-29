@@ -403,6 +403,26 @@ mod tests {
     }
 
     #[test]
+    fn writer_and_parser_accept_metadata_above_legacy_one_mib_limit() {
+        let large_value = "x".repeat(2 * 1024 * 1024);
+        let metadata = serde_json::json!({
+            "codec": "BDS", "profile": "BDS4", "osr": 32,
+            "extended_tags": large_value,
+        });
+        let serialized = serde_json::to_vec(&metadata).unwrap();
+        assert!(serialized.len() > 1_048_576);
+        let config = WriterConfig {
+            sample_rate: 44_100, bit_depth: 16, channels: 2,
+            profile: Profile::Bds4, frame_count: 1,
+        };
+        let mut writer = BdsWriter::new(Cursor::new(Vec::new()), config, &metadata).unwrap();
+        writer.write_payload(&[121u8; 13]).unwrap();
+        let bytes = writer.finalize().unwrap().into_inner();
+        let parsed = parse_bds(&bytes).unwrap();
+        assert_eq!(parsed.metadata["extended_tags"].as_str().unwrap().len(), 2 * 1024 * 1024);
+    }
+
+    #[test]
     fn crc_vector() {
         assert_eq!(crc32(b"123456789"), 0xcbf43926);
     }
