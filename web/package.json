@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build:wasm": "cd .. && wasm-pack build rust --target web --out-dir ../web/pkg --out-name bds_core",
-    "build": "npm run build:wasm && vite build",
+    "build": "npm run build:wasm && npm run build:web",
     "test": "node --test test/*.test.mjs",
-    "preview": "vite preview --host 127.0.0.1"
+    "preview": "vite preview --host 127.0.0.1",
+    "build:web": "vite build"
   },
   "devDependencies": {
     "vite": "^6.0.0"
