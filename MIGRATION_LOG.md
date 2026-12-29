@@ -36,3 +36,12 @@ This is the source project's prior validation record, not a claim that the desti
 
 ## Future activity
 Append significant implementation, test, repair, and release actions to this file. Keep `PROGRESS.md` as technical project status and this file as the chronological activity log.
+
+
+## Unified converter implementation — 2026-12-29
+- Created feature branch `feature/unified-audio-conversion` from the migrated `main` branch.
+- Added native FLAC metadata parser and automated parser tests.
+- Added the WebAssembly FLAC decoder dependency and integrated FLAC-to-PCM-to-BDS conversion into the existing worker, including metadata import and explicit memory/channel limits.
+- Added a Converter page to the Vite build and linked it from the existing player. Existing player entry and playback code were not replaced.
+- Added README and PROGRESS documentation for supported paths and limitations.
+- Next: run CI, fix any failures, inspect resulting workflow artifact, then request review/merge after tests pass.
