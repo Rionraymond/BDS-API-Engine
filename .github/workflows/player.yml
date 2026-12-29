@@ -36,12 +36,21 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Rust tests
         run: cargo test --manifest-path rust/Cargo.toml
-      - name: Run player tests
+      - name: Ensure FFmpeg is available for audio fixtures
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+      - name: Build WASM bindings for integration tests
+        working-directory: web
+        run: npm run build:wasm
+      - name: Run player and FLAC integration tests
         working-directory: web
         run: npm test
       - name: Build player
         working-directory: web
-        run: npm run build
+        run: npm run build:web
       - name: Assemble portable Windows package
         run: |
           mkdir -p release/BDS-Player-Windows/dist
