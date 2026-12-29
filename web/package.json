@@ -1,5 +1,5 @@
 {
-  "name": "bds-player-next-engine",
+  "name": "bds-api-engine",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -10,5 +10,10 @@
     "test": "node --test test/*.test.mjs",
     "preview": "vite preview --host 127.0.0.1"
   },
-  "devDependencies": { "vite": "^6.0.0" }
+  "devDependencies": {
+    "vite": "^6.0.0"
+  },
+  "dependencies": {
+    "@wasm-audio-decoders/flac": "^0.2.12"
+  }
 }
