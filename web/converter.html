@@ -23,9 +23,9 @@
         <label class="drop-zone" for="source-file">
           <span class="drop-icon">＋</span>
           <strong id="file-label">Choose an audio file</strong>
-          <span>Supported input: .wav · .dsf · .flac · .bds</span>
+          <span>Supported input: .wav · .dsf · .flac · .ogg / .oga · .bds</span>
         </label>
-        <input id="source-file" type="file" accept=".wav,.dsf,.flac,.bds,audio/wav,audio/flac" />
+        <input id="source-file" type="file" accept=".wav,.dsf,.flac,.ogg,.oga,.bds,audio/wav,audio/flac,audio/ogg" />
         <div class="selected-file" id="selected-file">No file selected</div>
         <button id="convert" disabled>Start conversion</button>
         <div class="progress-track" aria-hidden="true"><div id="progress-fill"></div></div>
@@ -37,10 +37,10 @@
         <ul>
           <li>WAV PCM → BDS4/BDS8 using the native Rust/WASM encoder.</li>
           <li>DSF DSD64/128/256/512 → PCM → BDS8.</li>
-          <li>FLAC stereo → PCM → BDS, with Vorbis comments and supported embedded artwork copied into BDS metadata.</li>
+          <li>FLAC/Ogg FLAC (mono, stereo or up to 8 channels) → streamed PCM → stereo BDS, with Vorbis comments and embedded artwork imported into metadata.</li>
           <li>BDS1 → PCM WAV using the BDS decoder.</li>
         </ul>
-        <p>Initial FLAC conversion uses bounded in-memory input/output (256 MiB each). Stereo only; no automatic multichannel downmix. BDS1 metadata is limited to 1 MiB. FLAC artwork is embedded only when it fits the metadata budget.</p>
+        <p>FLAC audio is decoded incrementally and large output is streamed to a selected file or temporary browser storage. Mono/multichannel sources are mapped to stereo; LFE is omitted and a fixed headroom mix prevents coherent-sum clipping. BDS1 metadata is limited to 16 MiB because the current application enforces that safe allocation budget; artwork is retained when it fits.</p>
       </section>
     </main>
     <script type="module" src="./src/converter.js"></script>
