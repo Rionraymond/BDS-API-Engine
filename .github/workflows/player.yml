@@ -42,9 +42,6 @@ jobs:
             sudo apt-get update
             sudo apt-get install -y ffmpeg
           fi
-      - name: Build WASM bindings for integration tests
-        working-directory: web
-        run: npm run build:wasm
       - name: Run player and FLAC integration tests
         working-directory: web
         run: npm test
