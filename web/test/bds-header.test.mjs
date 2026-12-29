@@ -40,3 +40,28 @@ test("BDS1 parser rejects BDS4 at 192 kHz and accepts BDS8", () => {
   assert.equal(parsed.sampleRate, 192_000);
   assert.equal(parsed.osr, 64);
 });
+
+
+test("BDS1 parser accepts metadata larger than the legacy 1 MiB ceiling", () => {
+  const fixture = makeHeader(44_100, 32);
+  const metadata = new TextEncoder().encode(JSON.stringify({
+    codec: "BDS", profile: "BDS4", osr: 32, extended_tags: "x".repeat(2 * 1024 * 1024),
+  }));
+  new DataView(fixture.header.buffer).setUint32(40, metadata.length, true);
+  const payloadSize = Math.ceil((2 * 32) / 5);
+  const parsed = parseBdsHeader(
+    fixture.header,
+    metadata,
+    44 + metadata.length + payloadSize,
+  );
+  assert.equal(parsed.metadata.extended_tags.length, 2 * 1024 * 1024);
+});
+
+test("BDS1 parser rejects metadata beyond the 16 MiB application budget", () => {
+  const fixture = makeHeader(44_100, 32);
+  new DataView(fixture.header.buffer).setUint32(40, 16 * 1024 * 1024 + 1, true);
+  assert.throws(
+    () => parseBdsHeader(fixture.header, new Uint8Array(), 44 + 16 * 1024 * 1024 + 1 + 13),
+    /Unsupported BDS1 header fields/,
+  );
+});
