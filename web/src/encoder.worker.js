@@ -1,4 +1,6 @@
 import init, { WasmBdsStreamEncoder, WasmDsdBdsBlockEncoder, WasmBdsBlockDecoder } from "../pkg/bds_core.js";
+import { FLACDecoder } from "@wasm-audio-decoders/flac";
+import { parseFlacMetadata } from "./flac.js";
 import { parseWavHeader, decodePcmChunk } from "./wav.js";
 import { parseDsfHeader, readDsfChannelBlockPair } from "./dsf.js";
 import { parseBdsHeader } from "./bds.js";
@@ -353,6 +355,104 @@ async function encodeWav({ file, requestedProfile, outputHandle }) {
   }
 }
 
+
+async function encodeFlac({ file }) {
+  cancelRequested = false;
+  let encoder = null;
+  let decoder = null;
+  try {
+    if (file.size > 256 * 1024 * 1024) {
+      throw new Error("FLAC input exceeds the initial 256 MiB in-memory decoder limit.");
+    }
+    await init();
+    const input = new Uint8Array(await file.arrayBuffer());
+    const parsed = parseFlacMetadata(input);
+    if (parsed.streamInfo.channels !== 2) {
+      throw new Error("FLAC-to-BDS currently requires stereo input; multichannel downmix is not applied automatically.");
+    }
+    if (parsed.streamInfo.sample_rate !== parsed.streamInfo.sample_rate
+        || parsed.streamInfo.sample_rate < 1) throw new Error("Invalid FLAC sample rate.");
+    decoder = new FLACDecoder();
+    await decoder.ready;
+    const decoded = await decoder.decodeFile(input);
+    const channels = decoded.channelData;
+    const sampleRate = decoded.sampleRate || parsed.streamInfo.sample_rate;
+    const sourceDepth = decoded.bitDepth || parsed.streamInfo.bit_depth;
+    if (!Array.isArray(channels) || channels.length !== 2
+        || !(channels[0] instanceof Float32Array) || !(channels[1] instanceof Float32Array)
+        || channels[0].length < 1 || channels[0].length !== channels[1].length) {
+      throw new Error("FLAC decoder returned an invalid stereo PCM result.");
+    }
+    if (sampleRate !== parsed.streamInfo.sample_rate) throw new Error("FLAC decoder sample rate conflicts with STREAMINFO.");
+    const frames = channels[0].length;
+    if (parsed.streamInfo.total_samples && frames !== parsed.streamInfo.total_samples) {
+      throw new Error("Decoded FLAC sample count conflicts with STREAMINFO.");
+    }
+    const bitDepth = sourceDepth <= 16 ? 16 : 24;
+    const profile = sampleRate < 192_000 ? "BDS4" : "BDS8";
+    const osr = profile === "BDS4" ? 32 : 64;
+    const metadata = {
+      ...parsed.metadata,
+      codec: "BDS", profile, osr,
+      source: {
+        container: "FLAC", filename: file.name,
+        sample_rate_hz: sampleRate, bit_depth: sourceDepth,
+        channels: 2, total_samples: frames,
+      },
+      conversion: {
+        decoder: "@wasm-audio-decoders/flac",
+        output_bit_depth: bitDepth,
+        note: "FLAC decoded to normalized PCM before BDS encoding; source tags retained where supported.",
+      },
+      encoder: { name: "BDS-Next experimental Rust/WASM", version: "0.1.0" },
+    };
+    const metadataBytes = new TextEncoder().encode(JSON.stringify(metadata));
+    if (metadataBytes.byteLength > 1024 * 1024) throw new Error("Extracted FLAC metadata exceeds the BDS1 1 MiB limit.");
+    encoder = new WasmBdsStreamEncoder(profile, sampleRate, bitDepth, BigInt(frames), JSON.stringify(metadata));
+    const prefix = encoder.prefix();
+    const estimatedSize = prefix.byteLength + Math.ceil(frames * 2 * osr / 5);
+    if (estimatedSize > 256 * 1024 * 1024) throw new Error("Estimated BDS output exceeds the initial 256 MiB in-memory output limit.");
+    const chunks = [prefix];
+    const chunkFrames = 4096;
+    for (let first = 0; first < frames; first += chunkFrames) {
+      if (cancelRequested) {
+        encoder.abort();
+        self.postMessage({ type: "cancelled" });
+        return;
+      }
+      const end = Math.min(frames, first + chunkFrames);
+      const left = channels[0].subarray(first, end);
+      const right = channels[1].subarray(first, end);
+      for (let i = 0; i < left.length; i += 1) {
+        if (!Number.isFinite(left[i]) || !Number.isFinite(right[i])) throw new Error("FLAC decoder produced non-finite PCM samples.");
+      }
+      const bytes = encoder.process(left, right);
+      if (bytes.byteLength) chunks.push(bytes);
+      self.postMessage({
+        type: "progress", percent: (end / frames) * 100,
+        detail: `FLAC → PCM ${sampleRate.toLocaleString()} Hz · ${sourceDepth}-bit source → ${bitDepth}-bit BDS · ${end.toLocaleString()}/${frames.toLocaleString()} frames`,
+      });
+    }
+    const tail = encoder.flush_dsp();
+    if (tail.byteLength) chunks.push(tail);
+    const stats = JSON.parse(encoder.stats_json());
+    const finalParts = encoder.finalize();
+    const finalTail = patchBdsPrefix(chunks[0], finalParts);
+    if (finalTail.byteLength) chunks.push(finalTail);
+    const blob = new Blob(chunks, { type: "application/octet-stream" });
+    self.postMessage({
+      type: "done", operation: "encode",
+      blob, sizeLabel: formatBytes(blob.size), stats,
+      detail: `FLAC → BDS1 v1 · ${profile}/OSR${osr} · ${sampleRate.toLocaleString()} Hz · ${bitDepth}-bit · ${frames.toLocaleString()} frames · metadata imported`,
+    });
+  } catch (error) {
+    encoder?.abort();
+    throw error;
+  } finally {
+    decoder?.free?.();
+  }
+}
+
 async function encodeDsf({ file, outputHandle }) {
   cancelRequested = false;
   let encoder = null;
@@ -652,6 +752,7 @@ async function encode(message) {
   const fileName = message.file?.name?.toLowerCase() ?? "";
   if (fileName.endsWith(".bds")) return decodeBds(message);
   if (fileName.endsWith(".dsf")) return encodeDsf(message);
+  if (fileName.endsWith(".flac")) return encodeFlac(message);
   return encodeWav(message);
 }
 
