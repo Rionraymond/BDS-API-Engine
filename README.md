@@ -5,10 +5,10 @@ Unified local browser application and Rust/WASM engine for BDS1 v1. The migrated
 ## Current integrated conversion paths
 - WAV integer PCM stereo (16/24-bit) → BDS4/BDS8.
 - DSF stereo DSD64/128/256/512 → mapped PCM → BDS8.
-- Native FLAC stereo → WASM FLAC decoder → PCM → BDS4/BDS8; imports Vorbis comments and supported embedded picture metadata.
+- Native FLAC and Ogg FLAC (mono/stereo/up to 8 source channels) → streaming WASM FLAC decoder → stereo PCM mix → BDS4/BDS8; imports repeated Vorbis comments and embedded picture metadata where it fits.
 - BDS1 v1 → PCM WAV.
 
-Open `converter.html` for conversion or `player.html` for playback. FLAC conversion currently has 256 MiB input and output in-memory limits, requires stereo, and rejects Ogg FLAC. FLAC artwork is included only when the total BDS1 metadata remains within 1 MiB. No automatic multichannel downmix is performed.
+Open `converter.html` for conversion or `player.html` for playback. FLAC audio is decoded in bounded chunks. Large output is streamed to a user-selected file or temporary OPFS storage when available; the app no longer imposes the former 256 MiB conversion cap. BDS1 metadata has a unified 16 MiB application budget. Mono and multichannel FLAC sources are mapped to stereo using the decoder's documented Vorbis channel order; center/surround terms are weighted, LFE is omitted, and fixed headroom normalization is applied. This is a downmix, not discrete multichannel BDS storage. DSD remains DSD→PCM→BDS; a direct DSD-to-ternary path remains research-only.
 
 # BDS Player Next Engine
 
