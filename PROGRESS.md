@@ -1,8 +1,8 @@
-# BDS Player Next Engine — Progress Log
+# BDS API Engine — Progress Log
 
 Last updated: 2026-12-29 (UTC)
-Repository: https://github.com/Rionraymond/BDS-player-next-engine
-Branch: main
+Repository: https://github.com/Rionraymond/BDS-API-Engine
+Branch: feature/unified-audio-conversion
 
 ## Working rules
 - Preserve BDS1 v1 and the `.bds` extension.
@@ -240,11 +240,17 @@ Branch: main
 
 
 ## Unified converter integration — 2026-12-29
-- Added a dedicated Converter page to the Vite production build and linked it from the existing player.
-- Added native FLAC metadata parsing for STREAMINFO, Vorbis Comments, and PICTURE blocks. Common tags, repeated tag values, source technical information, and bounded album artwork are represented in BDS1 JSON metadata; the 1 MiB BDS1 metadata ceiling is enforced.
-- Integrated the WebAssembly FLAC decoder in the existing conversion worker. Stereo native FLAC now follows FLAC → normalized PCM → existing Rust/WASM BDS stream encoder, selecting BDS4 below 192 kHz and BDS8 at 192 kHz or above. Source bit depth is recorded; BDS output uses 16-bit for source depths up to 16 and 24-bit for higher depths.
-- The converter UI exposes WAV, DSF, FLAC → BDS and BDS → WAV through the same worker. Existing playback path remains separate and unchanged.
-- Initial FLAC implementation is intentionally bounded: native FLAC only (not Ogg FLAC), stereo only, 256 MiB input/output caps, and no automatic multichannel downmix. Artwork is omitted if it would exceed the BDS1 metadata budget.
-- Automated FLAC metadata parser tests were added. This feature branch still requires CI validation; no successful integration build or end-to-end FLAC fixture conversion is claimed yet.
-
-- First integration CI attempt exposed one stale assertion in the new FLAC metadata test: the parser was deliberately updated to allow STREAMINFO with an unknown total-sample count, but the test still expected an exception. Updated the test to assert that zero means "unknown"; the subsequent PR CI run is in progress.
+- Added a dedicated Converter page to the Vite production build and linked it from the existing player. Existing player and playback entry points remain intact.
+- FLAC metadata import supports native FLAC and Ogg FLAC, STREAMINFO, Vorbis comments (including repeated values), PICTURE blocks and larger embedded artwork, within the 16 MiB BDS1 application metadata budget.
+- The Rust BDS writer/parser, browser BDS parser and playback worker now enforce the same 16 MiB metadata limit. The BDS1 v1 44-byte header and 32-bit metadata-length field remain unchanged; this is an implementation limit increase, not a format-version change.
+- FLAC decoding is streamed in 256 KiB input chunks. Large output is streamed to a selected destination or temporary OPFS storage where available; no fixed 256 MiB input/output cap remains. Browsers without either file storage API use a memory-backed Blob fallback whose practical limit depends on available device memory.
+- Mono, stereo and 3–8 channel FLAC sources are supported by the importer. Mono is duplicated and multichannel sources are mixed to BDS1 stereo using the decoder's documented Vorbis speaker order; LFE is omitted and headroom normalization is applied. BDS1 still stores stereo, not discrete multichannel.
+- FLAC streams with unknown STREAMINFO sample totals use a first streaming pass to count frames, then reset and encode in a second pass without retaining the full decoded PCM.
+- The converter UI exposes WAV, DSF, FLAC/Ogg FLAC → BDS and BDS → WAV. Existing player playback code remains separate.
+- The metadata parser reads a bounded 32 MiB metadata prefix as a memory-safety guard; this is a metadata scan window, not a cap on the full audio file.
+- Current unrelated format boundaries remain: WAV import is integer PCM stereo 16/24-bit; DSF import is stereo DSD64/128/256/512 and still converts DSD→PCM→BDS. Direct DSD-to-ternary modulation remains research-only; no claim of a PCM-free DSD path or bit-perfect/transparent output is made.
+- Automated native FLAC, Ogg FLAC, 5.1 downmix, 2 MiB metadata, artwork, and BDS encode/decode simulations are now included. CI run `52551482459` passed with 54/54 browser tests, Rust tests, WASM build, production build and Windows ZIP assembly.
+- The 54-test suite includes a generated end-to-end simulation for native FLAC, Ogg FLAC and 5.1 FLAC: streamed decoding in irregular 257-byte reads, BDS4/BDS8 encoding, and BDS decoding in 1 KiB ordered slices with exact frame-count parity.
+- CI failures during development were investigated and repaired: stale unknown-sample assertion, Ogg fixture packet-count byte order, missing WASM preparation before integration tests, and the newly added unknown-sample simulation setup. The final run passed; earlier failed runs remain in Actions history.
+- Latest successful build artifact: `BDS-Player-Windows`, workflow run `52551482459`, artifact ID `18158010580`, GitHub artifact SHA-256 `3f65d7352f09c28289ed1989ab9dff5f76da64cf8375b41a4ee295aff282e71d`.
+- Real Windows browser playback using the updated package, large multi-hour file stress, and subjective audio-fidelity checks remain pending user-device validation. CI simulation does not establish bit-perfect output or production audio transparency.
