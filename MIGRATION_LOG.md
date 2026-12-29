@@ -45,3 +45,5 @@ Append significant implementation, test, repair, and release actions to this fil
 - Added a Converter page to the Vite build and linked it from the existing player. Existing player entry and playback code were not replaced.
 - Added README and PROGRESS documentation for supported paths and limitations.
 - Next: run CI, fix any failures, inspect resulting workflow artifact, then request review/merge after tests pass.
+
+- CI attempt `52547127407` passed Rust tests but failed one browser test because the test still expected STREAMINFO total_samples=0 to throw after parser behavior was broadened to support unknown totals. Corrected that assertion in commit `66d284a8066be22ec00b9472c9d6179d063dc6aa`; follow-up PR CI run `52547223062` is pending/in progress. No production-code failure was reported by the first run.
