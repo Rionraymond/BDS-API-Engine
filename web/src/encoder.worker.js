@@ -27,7 +27,7 @@ async function inspectBds(file) {
   const headerBytes = new Uint8Array(await file.slice(0, 44).arrayBuffer());
   if (headerBytes.byteLength !== 44) throw new Error("BDS1 header is truncated.");
   const metadataSize = new DataView(headerBytes.buffer, headerBytes.byteOffset, 44).getUint32(40, true);
-  if (metadataSize === 0 || metadataSize > 1024 * 1024) {
+  if (metadataSize === 0 || metadataSize > 16 * 1024 * 1024) {
     throw new Error("BDS1 metadata size is invalid.");
   }
   const metadataBytes = new Uint8Array(await file.slice(44, 44 + metadataSize).arrayBuffer());
