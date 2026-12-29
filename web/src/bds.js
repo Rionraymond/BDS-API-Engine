@@ -1,5 +1,5 @@
 const HEADER_SIZE = 44;
-const MAX_METADATA_SIZE = 1024 * 1024;
+const MAX_METADATA_SIZE = 16 * 1024 * 1024;
 
 function fourCC(view, offset) {
   return String.fromCharCode(view.getUint8(offset), view.getUint8(offset + 1),
