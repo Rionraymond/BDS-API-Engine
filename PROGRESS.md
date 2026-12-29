@@ -246,3 +246,5 @@ Branch: main
 - The converter UI exposes WAV, DSF, FLAC → BDS and BDS → WAV through the same worker. Existing playback path remains separate and unchanged.
 - Initial FLAC implementation is intentionally bounded: native FLAC only (not Ogg FLAC), stereo only, 256 MiB input/output caps, and no automatic multichannel downmix. Artwork is omitted if it would exceed the BDS1 metadata budget.
 - Automated FLAC metadata parser tests were added. This feature branch still requires CI validation; no successful integration build or end-to-end FLAC fixture conversion is claimed yet.
+
+- First integration CI attempt exposed one stale assertion in the new FLAC metadata test: the parser was deliberately updated to allow STREAMINFO with an unknown total-sample count, but the test still expected an exception. Updated the test to assert that zero means "unknown"; the subsequent PR CI run is in progress.
