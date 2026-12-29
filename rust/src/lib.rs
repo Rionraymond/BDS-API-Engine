@@ -17,7 +17,7 @@ use std::convert::TryFrom;
 use std::io::{Read, Seek, SeekFrom, Write};
 
 pub const HEADER_SIZE: usize = 44;
-pub const MAX_METADATA_SIZE: usize = 1_048_576;
+pub const MAX_METADATA_SIZE: usize = 16 * 1024 * 1024;
 const MAX_READ_CHUNK: usize = 16 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
