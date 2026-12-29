@@ -225,7 +225,6 @@ async function encodeWav({ file, requestedProfile, outputHandle }) {
     const prefix = encoder.prefix();
     const payloadSize = Math.ceil(wav.frameCount * 2 * osr / 5);
     const estimatedSize = prefix.byteLength + payloadSize;
-    const memoryLimit = 256 * 1024 * 1024;
     const chunks = [];
     if (outputHandle) {
       writable = await outputHandle.createWritable();
@@ -250,14 +249,7 @@ async function encodeWav({ file, requestedProfile, outputHandle }) {
         opfsHandle = null;
       }
     }
-    if (!writable) {
-      if (estimatedSize > memoryLimit) {
-        throw new Error(
-          `Estimated BDS output is ${formatBytes(estimatedSize)}. This browser has no file-save or OPFS spool API; memory fallback is limited to 256 MiB.`,
-        );
-      }
-      chunks.push(prefix);
-    }
+    if (!writable) chunks.push(prefix);
 
     const chunkFrames = 2048;
     for (let first = 0; first < wav.frameCount; first += chunkFrames) {
@@ -669,7 +661,6 @@ async function encodeDsf({ file, outputHandle }) {
     const prefix = encoder.prefix();
     const payloadSize = Math.ceil(dsf.nominalPcmFrames * 2 * 64 / 5);
     const estimatedSize = prefix.byteLength + payloadSize;
-    const memoryLimit = 256 * 1024 * 1024;
     const chunks = [];
     if (outputHandle) {
       writable = await outputHandle.createWritable();
@@ -805,7 +796,6 @@ async function decodeBds({ file, outputHandle }) {
     const wavHeader = makePcmWavHeader(bds.sampleRate, bds.bitDepth, bds.frameCount);
     const dataBytes = bds.frameCount * 2 * (bds.bitDepth / 8);
     const estimatedSize = wavHeader.byteLength + dataBytes;
-    const memoryLimit = 256 * 1024 * 1024;
     const chunks = [];
     if (outputHandle) {
       writable = await outputHandle.createWritable();
@@ -830,14 +820,7 @@ async function decodeBds({ file, outputHandle }) {
         opfsHandle = null;
       }
     }
-    if (!writable) {
-      if (estimatedSize > memoryLimit) {
-        throw new Error(
-          `Estimated WAV output is ${formatBytes(estimatedSize)}. This browser has no file-save or OPFS spool API; memory fallback is limited to 256 MiB.`,
-        );
-      }
-      chunks.push(wavHeader);
-    }
+    if (!writable) chunks.push(wavHeader);
 
     decoder = new WasmBdsBlockDecoder(bds.headerBytes, bds.metadataBytes);
     const ditherSeed = (bds.payloadCrc32 ^ bds.sampleRate ^ (bds.bitDepth << 16)) >>> 0;
@@ -940,7 +923,7 @@ async function encode(message) {
   const fileName = message.file?.name?.toLowerCase() ?? "";
   if (fileName.endsWith(".bds")) return decodeBds(message);
   if (fileName.endsWith(".dsf")) return encodeDsf(message);
-  if (fileName.endsWith(".flac")) return encodeFlac(message);
+  if (fileName.endsWith(".flac") || fileName.endsWith(".ogg") || fileName.endsWith(".oga")) return encodeFlac(message);
   return encodeWav(message);
 }
 
