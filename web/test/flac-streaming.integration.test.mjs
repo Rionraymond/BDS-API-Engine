@@ -64,7 +64,22 @@ async function convertFixtureToBds(fixture) {
   const outputBitDepth = parsed.streamInfo.bit_depth <= 16 ? 16 : 24;
   const profile = fixture.rate < 192_000 ? "BDS4" : "BDS8";
   const osr = profile === "BDS4" ? 32 : 64;
-  const expectedFrames = BigInt(parsed.streamInfo.total_samples);
+  let expectedFrames = BigInt(parsed.streamInfo.total_samples);
+  if (expectedFrames === 0n) {
+    // STREAMINFO may legally omit total_samples. Count with bounded streaming
+    // reads, reset the decoder, and then encode in a second pass.
+    let countedFrames = 0n;
+    for (let offset = 0; offset < sourceBytes.length; offset += 257) {
+      const result = await decoder.decode(sourceBytes.subarray(offset, Math.min(sourceBytes.length, offset + 257)));
+      if (result?.errors?.length) throw new Error("FLAC count pass reported decoder errors.");
+      countedFrames += BigInt(Number(result?.samplesDecoded || 0));
+    }
+    const countTail = await decoder.flush();
+    countedFrames += BigInt(Number(countTail?.samplesDecoded || 0));
+    assert.ok(countedFrames > 0n, "unknown STREAMINFO count is measured by the first pass");
+    expectedFrames = countedFrames;
+    await decoder.reset();
+  }
   const metadata = {
     ...parsed.metadata,
     codec: "BDS", profile, osr,
