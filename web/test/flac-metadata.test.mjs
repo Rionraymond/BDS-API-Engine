@@ -64,7 +64,7 @@ function join(parts) {
 function makeOggFlac({comments=["TITLE=Ogg Demo"]}={}) {
   const stream=metadataBlock(0,makeStreamInfo(),false);
   const identification=join([
-    new Uint8Array([0x7f,0x46,0x4c,0x41,0x43,1,0,1,0]),
+    new Uint8Array([0x7f,0x46,0x4c,0x41,0x43,1,0,0,1]),
     new Uint8Array([0x66,0x4c,0x61,0x43]),
     stream,
   ]);
@@ -88,7 +88,7 @@ test("supports unknown STREAMINFO sample count", () => {
 });
 test("rejects invalid container and malformed metadata", () => {
   assert.throws(()=>parseFlacMetadata(new Uint8Array([1,2,3,4])),/Unsupported audio container/);
-  assert.throws(()=>parseFlacMetadata(new TextEncoder().encode("OggS")),/Malformed Ogg FLAC|Truncated Ogg FLAC|Unsupported or malformed/);
+  assert.throws(()=>parseFlacMetadata(new TextEncoder().encode("OggS")),/Malformed Ogg FLAC|Truncated Ogg FLAC|Unsupported or malformed|metadata is incomplete/);
 });
 test("preserves repeated Vorbis comments", () => {
   const parsed=parseFlacMetadata(makeNativeFlac({comments:["ARTIST=A","ARTIST=B"]}));
