@@ -3,8 +3,9 @@
 //! candidates remain separate from the encoder's provisional production setting.
 
 use bds_core::dsp::{
-    design_interpolator_for_rate, PolyphaseInterpolator, TernaryReconstructor,
+    design_interpolator_for_rate, PolyphaseInterpolator, StereoEncoder, TernaryReconstructor,
 };
+use bds_core::Profile;
 use bds_core::modulator::{ModulatorConfig, TernaryModulator};
 
 const FRAMES: usize = 1024;
@@ -188,6 +189,8 @@ fn bds16_osr128_quality_candidate_screen_is_reproducible() {
     // Memoryless is included only as a stability/noise baseline.
     let candidates = [
         ("memoryless", 0.0, 0.0),
+        ("BDS16-EF1-C", 0.8, 0.0),
+        ("first-0.5", 0.5, 0.0),
         ("sum1-0.25", 0.25, 0.75),
         ("sum1-0.50", 0.50, 0.50),
         ("sum1-0.75", 0.75, 0.25),
@@ -233,3 +236,39 @@ fn bds16_osr128_quality_candidate_screen_is_reproducible() {
     }
     assert!(stable_candidates > 0, "No screened coefficient candidate stays below the state limit");
 }
+
+#[test]
+#[ignore = "full-duration 44.1 kHz / near-Nyquist stability qualification"]
+fn bds16_selected_candidate_is_stable_for_full_duration_44100_near_nyquist_audio() {
+    const RATE: u32 = 44_100;
+    const FRAMES: usize = RATE as usize;
+    const BLOCK: usize = 2048;
+    let mut encoder = StereoEncoder::new(Profile::Bds16, RATE, None, None).unwrap();
+    for first in (0..FRAMES).step_by(BLOCK) {
+        let count = (FRAMES - first).min(BLOCK);
+        let left: Vec<f64> = (first..first + count)
+            .map(|n| 0.85 * (2.0 * std::f64::consts::PI * 21_500.0 * n as f64 / RATE as f64).sin())
+            .collect();
+        let right: Vec<f64> = (first..first + count)
+            .map(|n| 0.85 * (2.0 * std::f64::consts::PI * 21_200.0 * n as f64 / RATE as f64).sin())
+            .collect();
+        encoder.process(&left, &right).unwrap();
+    }
+    let _ = encoder.flush().unwrap();
+    for (channel, stats) in [
+        ("left", encoder.left_stats()),
+        ("right", encoder.right_stats()),
+    ] {
+        eprintln!(
+            "BDS16_FULL_DURATION_44K1 channel={channel} peak_state={:.6} overloads={} symbols={}",
+            stats.peak_state_1.max(stats.peak_state_2),
+            stats.overload_count,
+            stats.symbols_processed,
+        );
+        assert_eq!(stats.overload_count, 0, "{channel}: sustained near-Nyquist overload");
+        assert!(stats.peak_state_1.max(stats.peak_state_2) < 16.0,
+            "{channel}: state exceeded limit");
+        assert_eq!(stats.symbols_processed, (FRAMES * 128) as u64);
+    }
+}
+
