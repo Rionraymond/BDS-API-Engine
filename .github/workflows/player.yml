@@ -37,7 +37,9 @@ jobs:
       - name: Run Rust tests
         run: cargo test --manifest-path rust/Cargo.toml
       - name: Report BDS16 OSR128 coefficient quality candidates
-        run: cargo test --manifest-path rust/Cargo.toml --test bds16_quality_candidate -- --nocapture
+        run: |
+          set -o pipefail
+          cargo test --manifest-path rust/Cargo.toml --test bds16_quality_candidate -- --nocapture | tee /tmp/bds16-coefficient-screen.txt
       - name: Validate local real-audio benchmark runner syntax
         run: node --check web/scripts/benchmark-real-audio.mjs
       - name: Ensure FFmpeg is available for audio fixtures
@@ -109,6 +111,16 @@ jobs:
                 "spectral bands:", result.round_trip.frequency_response.bands.map(b => b.combined_gain_db));
             }
           ' "$results/BDS16-real-audio-benchmark.json"
+      - name: Upload BDS16 benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDS16-quality-benchmark-report
+          path: |
+            /tmp/bds16-benchmark-results/BDS16-real-audio-benchmark.json
+            /tmp/bds16-coefficient-screen.txt
+          if-no-files-found: warn
+          retention-days: 30
       - name: Build player
         working-directory: web
         run: npm run build:web
