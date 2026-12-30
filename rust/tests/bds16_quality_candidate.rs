@@ -277,3 +277,45 @@ fn bds16_selected_candidate_is_stable_for_full_duration_44100_near_nyquist_audio
 }
 
 
+
+
+#[test]
+#[ignore = "one-second full-rate first-order candidate C stress; executed in dedicated CI step"]
+fn bds16_candidate_c_first_order_long_44100_stress_is_reported() {
+    const RATE: u32 = 44_100;
+    const FRAMES: usize = RATE as usize;
+    const OSR: usize = 128;
+    let design = design_interpolator_for_rate(OSR, RATE, None, None, 80.0).unwrap();
+    // Candidate C (0.8, 0) trades some average noise-shaping performance
+    // for substantially lower state peaks. Keep it experimental until its
+    // long-run and multi-signal measurements are compared with candidate D.
+    for amplitude in [0.30_f64, 0.85, 0.98, 0.999] {
+        for (channel, frequency) in [("left", 21_500.0), ("right", 21_200.0)] {
+            let input: Vec<f64> = (0..FRAMES)
+                .map(|n| amplitude * (2.0 * std::f64::consts::PI * frequency * n as f64 / RATE as f64).sin())
+                .collect();
+            let mut interpolator = PolyphaseInterpolator::new(&design.taps, OSR).unwrap();
+            let high_rate = interpolator.process(&input).unwrap();
+            let mut modulator = TernaryModulator::new(ModulatorConfig {
+                name: "BDS16-EF1-CANDIDATE-C-LONG-STRESS",
+                osr: OSR as u16,
+                feedback_1: 0.8,
+                feedback_2: 0.0,
+                state_limit: 16.0,
+            }).unwrap();
+            for block in high_rate.chunks(16_384) {
+                modulator.process(block).unwrap();
+            }
+            let stats = modulator.stats();
+            let peak = stats.peak_state_1.max(stats.peak_state_2);
+            eprintln!(
+                "BDS16_CANDIDATE_C_LONG amplitude={amplitude:.3} channel={channel} peak_state={peak:.6} overloads={} symbols={}",
+                stats.overload_count, stats.symbols_processed,
+            );
+            assert!(peak.is_finite(), "{channel}: non-finite state at amplitude {amplitude}");
+            assert_eq!(stats.overload_count, 0, "{channel}: candidate C crossed state limit at amplitude {amplitude}");
+            assert!(peak < 16.0, "{channel}: candidate C exceeded state target at amplitude {amplitude}");
+            assert_eq!(stats.symbols_processed, (FRAMES * OSR) as u64);
+        }
+    }
+}
