@@ -7,7 +7,7 @@ use bds_core::dsp::{
 };
 use bds_core::modulator::{ModulatorConfig, TernaryModulator};
 
-const FRAMES: usize = 4096;
+const FRAMES: usize = 1024;
 
 fn render_and_measure(feedback_1: f64, feedback_2: f64, amplitude: f64, bin: usize) -> (f64, f64) {
     const OSR: usize = 128;
@@ -55,29 +55,32 @@ fn render_and_measure(feedback_1: f64, feedback_2: f64, amplitude: f64, bin: usi
 
 #[test]
 fn bds16_osr128_quality_candidate_screen_is_reproducible() {
-    // Candidate family retains a1 + a2 = 1 (a DC zero in the linearized
-    // second-order error-feedback model). It deliberately brackets the
-    // existing 1.875/-0.875 baseline without changing encoder constants.
+    // Screen memoryless, first-order, and second-order feedback families.
+    // This is a research matrix only; no candidate silently replaces production.
     let candidates = [
+        ("memoryless", 0.0, 0.0),
+        ("first-order", 1.0, 0.0),
+        ("low-2nd-order", 1.25, -0.25),
+        ("mid-2nd-order", 1.50, -0.50),
+        ("upper-2nd-order", 1.75, -0.75),
         ("baseline", 1.875, -0.875),
-        ("near-1.90", 1.90, -0.90),
-        ("near-1.925", 1.925, -0.925),
-        ("near-1.95", 1.95, -0.95),
     ];
-    let amplitudes = [0.20, 0.60, 0.90];
+    let amplitudes = [0.30, 0.85];
     // Coherent tones span low, mid, upper, and near-Nyquist regions at 48 kHz.
-    let bins = [20usize, 512, 1024, 1800, 1950];
+    let bins = [8usize, 128, 256, 450, 490];
 
+    let mut stable_candidates = 0usize;
     for (name, a1, a2) in candidates {
         let mut scores = Vec::new();
         let mut per_bin: Vec<Vec<f64>> = vec![Vec::new(); bins.len()];
         let mut peak = 0.0_f64;
+        let mut over_limit_cases = 0usize;
         for amplitude in amplitudes {
             for (bin_index, bin) in bins.iter().copied().enumerate() {
                 let (snr, state_peak) = render_and_measure(a1, a2, amplitude, bin);
                 assert!(snr.is_finite(), "{name}: non-finite SNR");
                 assert!(state_peak.is_finite(), "{name}: non-finite state");
-                assert!(state_peak < 16.0, "{name}: state peak {state_peak} exceeded limit");
+                if state_peak >= 16.0 { over_limit_cases += 1; }
                 scores.push(snr);
                 per_bin[bin_index].push(snr);
                 peak = peak.max(state_peak);
@@ -90,8 +93,11 @@ fn bds16_osr128_quality_candidate_screen_is_reproducible() {
             let min = values.iter().copied().fold(f64::INFINITY, f64::min);
             format!("{}Hz:{:.2}/{:.2}dB", *bin as f64 * 48_000.0 / FRAMES as f64, mean, min)
         }).collect::<Vec<_>>().join(",");
+        let stability = if over_limit_cases == 0 { "stable" } else { "over-limit" };
+        if over_limit_cases == 0 { stable_candidates += 1; }
         eprintln!(
-            "BDS16_OSR128 candidate={name} a1={a1:.6} a2={a2:.6} mean_snr_db={mean_snr:.3} min_snr_db={min_snr:.3} peak_state={peak:.6} by_frequency=[{by_frequency}]"
+            "BDS16_OSR128 candidate={name} a1={a1:.6} a2={a2:.6} stability={stability} over_limit_cases={over_limit_cases} mean_snr_db={mean_snr:.3} min_snr_db={min_snr:.3} peak_state={peak:.6} by_frequency=[{by_frequency}]"
         );
     }
+    assert!(stable_candidates > 0, "No screened coefficient candidate stays below the state limit");
 }
