@@ -54,6 +54,55 @@ fn render_and_measure(feedback_1: f64, feedback_2: f64, amplitude: f64, bin: usi
 }
 
 #[test]
+#[ignore = "long full-band stability qualification; executed in dedicated CI step"]
+fn bds16_lower_feedback_candidate_long_run_near_nyquist_is_stable() {
+    const OSR: usize = 128;
+    const LONG_FRAMES: usize = 4096;
+    let design = design_interpolator_for_rate(OSR, 48_000, None, None, 80.0).unwrap();
+
+    let cases: [(&str, Vec<f64>); 3] = [
+        ("near_nyquist_0.85", (0..LONG_FRAMES)
+            .map(|n| 0.85 * (2.0 * std::f64::consts::PI * 1950.0 * n as f64
+                / LONG_FRAMES as f64).sin()).collect()),
+        ("upper_band_0.85", (0..LONG_FRAMES)
+            .map(|n| 0.85 * (2.0 * std::f64::consts::PI * 1800.0 * n as f64
+                / LONG_FRAMES as f64).sin()).collect()),
+        ("near_nyquist_multitone", (0..LONG_FRAMES).map(|n| {
+            let phase = 2.0 * std::f64::consts::PI * n as f64 / LONG_FRAMES as f64;
+            0.28 * (1950.0 * phase).sin()
+                + 0.28 * (1900.0 * phase).sin()
+                + 0.28 * (1800.0 * phase).sin()
+        }).collect()),
+    ];
+
+    for (name, input) in cases {
+        let mut interpolator = PolyphaseInterpolator::new(&design.taps, OSR).unwrap();
+        let high_rate = interpolator.process(&input).unwrap();
+        let mut modulator = TernaryModulator::new(ModulatorConfig {
+            name: "BDS16-OSR128-LOWER-FEEDBACK-RESEARCH",
+            osr: OSR as u16,
+            feedback_1: 0.25,
+            feedback_2: 0.75,
+            state_limit: 16.0,
+        }).unwrap();
+        for block in high_rate.chunks(8192) {
+            modulator.process(block).unwrap();
+        }
+        let stats = modulator.stats();
+        eprintln!(
+            "BDS16_LONG_STABILITY candidate=sum1-0.25 case={name} peak_state={:.6} overloads={} symbols={}",
+            stats.peak_state_1.max(stats.peak_state_2),
+            stats.overload_count,
+            stats.symbols_processed,
+        );
+        assert_eq!(stats.symbols_processed, (LONG_FRAMES * OSR) as u64, "{name}");
+        assert_eq!(stats.overload_count, 0, "{name}: overloads");
+        assert!(stats.peak_state_1.max(stats.peak_state_2) < 16.0,
+            "{name}: state exceeded limit");
+    }
+}
+
+#[test]
 #[ignore = "slow coefficient qualification screen; executed in dedicated CI step"]
 fn bds16_osr128_quality_candidate_screen_is_reproducible() {
     // Screen a wider sum(a1,a2)=1 family to retain zero DC gain in the
