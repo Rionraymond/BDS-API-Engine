@@ -36,6 +36,8 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Rust tests
         run: cargo test --manifest-path rust/Cargo.toml
+      - name: Report BDS16 OSR128 coefficient quality candidates
+        run: cargo test --manifest-path rust/Cargo.toml --test bds16_quality_candidate -- --nocapture
       - name: Ensure FFmpeg is available for audio fixtures
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
