@@ -294,6 +294,20 @@ export function parseFlacMetadata(input) {
 
 const SQRT_HALF = Math.SQRT1_2;
 
+function clampNormalizedChannel(channel) {
+  let needsClamp = false;
+  for (let i = 0; i < channel.length; i += 1) {
+    if (channel[i] < -1 || channel[i] > 1) { needsClamp = true; break; }
+  }
+  if (!needsClamp) return channel;
+  const normalized = new Float32Array(channel.length);
+  for (let i = 0; i < channel.length; i += 1) {
+    const value = channel[i];
+    normalized[i] = Number.isFinite(value) ? Math.max(-1, Math.min(1, value)) : value;
+  }
+  return normalized;
+}
+
 /**
  * Downmixes Vorbis speaker-order FLAC channels to stereo.
  * Center/surround terms use -3 dB coefficients, LFE is intentionally omitted,
@@ -308,8 +322,19 @@ export function downmixFlacChannels(channelData) {
       || channelData.some(channel => !(channel instanceof Float32Array) || channel.length !== frames)) {
     throw new Error("FLAC decoder returned inconsistent channel buffers.");
   }
-  if (channelData.length === 1) return { left: channelData[0], right: channelData[0], sourceChannels: 1, downmixed: true, lfeIncluded: false };
-  if (channelData.length === 2) return { left: channelData[0], right: channelData[1], sourceChannels: 2, downmixed: false, lfeIncluded: false };
+  if (channelData.length === 1) {
+    const mono = clampNormalizedChannel(channelData[0]);
+    return { left: mono, right: mono, sourceChannels: 1, downmixed: true, lfeIncluded: false };
+  }
+  if (channelData.length === 2) {
+    return {
+      left: clampNormalizedChannel(channelData[0]),
+      right: clampNormalizedChannel(channelData[1]),
+      sourceChannels: 2,
+      downmixed: false,
+      lfeIncluded: false,
+    };
+  }
 
   let leftTerms;
   let rightTerms;
@@ -348,8 +373,10 @@ export function downmixFlacChannels(channelData) {
     let l = 0, r = 0;
     for (const [channel, coefficient] of leftTerms) l += channelData[channel][frame] * coefficient;
     for (const [channel, coefficient] of rightTerms) r += channelData[channel][frame] * coefficient;
-    left[frame] = l * gain;
-    right[frame] = r * gain;
+    const leftValue = l * gain;
+    const rightValue = r * gain;
+    left[frame] = Number.isFinite(leftValue) ? Math.max(-1, Math.min(1, leftValue)) : leftValue;
+    right[frame] = Number.isFinite(rightValue) ? Math.max(-1, Math.min(1, rightValue)) : rightValue;
   }
   return { left, right, sourceChannels: channelData.length, downmixed: true, lfeIncluded: false };
 }
