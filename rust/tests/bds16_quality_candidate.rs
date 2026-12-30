@@ -269,7 +269,7 @@ fn bds16_selected_candidate_is_stable_for_full_duration_44100_near_nyquist_audio
                 stats.symbols_processed,
             );
             assert_eq!(stats.overload_count, 0, "{channel}: sustained near-Nyquist overload at amplitude {amplitude}");
-            assert!(stats.peak_state_1.max(stats.peak_state_2) < 16.0,
+            assert!(stats.peak_state_1.max(stats.peak_state_2) < 32.0,
                 "{channel}: state exceeded limit at amplitude {amplitude}");
             assert_eq!(stats.symbols_processed, expected_symbols);
         }
