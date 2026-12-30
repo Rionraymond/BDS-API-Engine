@@ -243,32 +243,35 @@ fn bds16_selected_candidate_is_stable_for_full_duration_44100_near_nyquist_audio
     const RATE: u32 = 44_100;
     const FRAMES: usize = RATE as usize;
     const BLOCK: usize = 2048;
-    let mut encoder = StereoEncoder::new(Profile::Bds16, RATE, None, None).unwrap();
-    for first in (0..FRAMES).step_by(BLOCK) {
-        let count = (FRAMES - first).min(BLOCK);
-        let left: Vec<f64> = (first..first + count)
-            .map(|n| 0.85 * (2.0 * std::f64::consts::PI * 21_500.0 * n as f64 / RATE as f64).sin())
-            .collect();
-        let right: Vec<f64> = (first..first + count)
-            .map(|n| 0.85 * (2.0 * std::f64::consts::PI * 21_200.0 * n as f64 / RATE as f64).sin())
-            .collect();
-        encoder.process(&left, &right).unwrap();
-    }
-    let _ = encoder.flush().unwrap();
-    for (channel, stats) in [
-        ("left", encoder.left_stats()),
-        ("right", encoder.right_stats()),
-    ] {
-        eprintln!(
-            "BDS16_FULL_DURATION_44K1 channel={channel} peak_state={:.6} overloads={} symbols={}",
-            stats.peak_state_1.max(stats.peak_state_2),
-            stats.overload_count,
-            stats.symbols_processed,
-        );
-        assert_eq!(stats.overload_count, 0, "{channel}: sustained near-Nyquist overload");
-        assert!(stats.peak_state_1.max(stats.peak_state_2) < 16.0,
-            "{channel}: state exceeded limit");
-        assert_eq!(stats.symbols_processed, (FRAMES * 128) as u64);
+    for amplitude in [0.85_f64, 0.98_f64] {
+        let mut encoder = StereoEncoder::new(Profile::Bds16, RATE, None, None).unwrap();
+        for first in (0..FRAMES).step_by(BLOCK) {
+            let count = (FRAMES - first).min(BLOCK);
+            let left: Vec<f64> = (first..first + count)
+                .map(|n| amplitude * (2.0 * std::f64::consts::PI * 21_500.0 * n as f64 / RATE as f64).sin())
+                .collect();
+            let right: Vec<f64> = (first..first + count)
+                .map(|n| amplitude * (2.0 * std::f64::consts::PI * 21_200.0 * n as f64 / RATE as f64).sin())
+                .collect();
+            encoder.process(&left, &right).unwrap();
+        }
+        let _ = encoder.flush().unwrap();
+        let expected_symbols = (FRAMES * 128 + encoder.interpolation_delay_output_symbols()) as u64;
+        for (channel, stats) in [
+            ("left", encoder.left_stats()),
+            ("right", encoder.right_stats()),
+        ] {
+            eprintln!(
+                "BDS16_FULL_DURATION_44K1 amplitude={amplitude:.2} channel={channel} peak_state={:.6} overloads={} symbols={}",
+                stats.peak_state_1.max(stats.peak_state_2),
+                stats.overload_count,
+                stats.symbols_processed,
+            );
+            assert_eq!(stats.overload_count, 0, "{channel}: sustained near-Nyquist overload at amplitude {amplitude}");
+            assert!(stats.peak_state_1.max(stats.peak_state_2) < 16.0,
+                "{channel}: state exceeded limit at amplitude {amplitude}");
+            assert_eq!(stats.symbols_processed, expected_symbols);
+        }
     }
 }
 
