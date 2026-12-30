@@ -62,13 +62,14 @@ jobs:
           ffmpeg -hide_banner -loglevel error -f lavfi -i "anoisesrc=color=pink:amplitude=0.15:duration=3:sample_rate=44100" -ac 1 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/pink-noise-mono-44k.flac"
           ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc=0.82*sin(2*PI*997*t)|0.78*sin(2*PI*1301*t):s=96000:d=3" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/hot-multitone-96k.flac"
           ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc=0.20*sin(2*PI*18000*t)+0.20*sin(2*PI*20000*t)+0.20*sin(2*PI*21500*t)|0.20*sin(2*PI*17500*t)+0.20*sin(2*PI*19500*t)+0.20*sin(2*PI*21200*t):s=44100:d=4" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/near-nyquist-multitone-44k.flac"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc=0.85*sin(2*PI*21500*t)|0.85*sin(2*PI*21200*t):s=44100:d=2" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/high-level-near-nyquist-44k.flac"
           ffmpeg -hide_banner -loglevel error -f lavfi -i "anullsrc=r=192000:cl=stereo:d=2" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/digital-silence-192k.flac"
           ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc=if(lt(mod(t\,1)\,0.001)\,0.7\,if(lt(mod(t\,1)\,0.002)\,-0.7\,0))|if(lt(mod(t\,1)\,0.001)\,-0.7\,if(lt(mod(t\,1)\,0.002)\,0.7\,0)):s=48000:d=3" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/transient-stereo-48k.flac"
-          node scripts/benchmark-real-audio.mjs "$results" "$fixture/stereo-tone-48k.flac" "$fixture/pink-noise-mono-44k.flac" "$fixture/hot-multitone-96k.flac" "$fixture/near-nyquist-multitone-44k.flac" "$fixture/digital-silence-192k.flac" "$fixture/transient-stereo-48k.flac"
+          node scripts/benchmark-real-audio.mjs "$results" "$fixture/stereo-tone-48k.flac" "$fixture/pink-noise-mono-44k.flac" "$fixture/hot-multitone-96k.flac" "$fixture/near-nyquist-multitone-44k.flac" "$fixture/high-level-near-nyquist-44k.flac" "$fixture/digital-silence-192k.flac" "$fixture/transient-stereo-48k.flac"
           node --input-type=module -e '
             import fs from "node:fs";
             const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-            if (report.results.length !== 6) throw new Error("Expected six benchmark cases");
+            if (report.results.length !== 7) throw new Error("Expected seven benchmark cases");
             for (const result of report.results) {
               if (result.frames_in !== result.frames_flac_decoded || result.round_trip.frames !== result.frames_in) {
                 throw new Error("Frame accounting mismatch: " + result.file);
@@ -103,6 +104,15 @@ jobs:
                 const topBand = result.round_trip.frequency_response.bands[4];
                 if (!(topBand.left_gain_db > -3 && topBand.right_gain_db > -3)) {
                   throw new Error("Near-Nyquist source band attenuated excessively: " + JSON.stringify(topBand));
+                }
+              }
+              if (result.file.includes("high-level-near-nyquist")) {
+                for (const channel of ["left", "right"]) {
+                  if (result.encoder_stats[channel].overload_count !== 0 ||
+                      result.encoder_stats[channel].peak_state_1 >= 16 ||
+                      result.encoder_stats[channel].peak_state_2 >= 16) {
+                    throw new Error("High-level near-Nyquist modulator instability: " + channel + " " + result.file);
+                  }
                 }
               }
               console.log(result.file, "SNR:", result.round_trip.snr_db, "dB",
