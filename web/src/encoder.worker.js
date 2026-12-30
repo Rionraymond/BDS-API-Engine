@@ -864,7 +864,7 @@ async function decodeBds({ file, outputHandle }) {
       self.postMessage({
         type: "progress", percent,
         operation: "decode",
-        detail: `BDS1 v1 · ${bds.osr === 32 ? "BDS4" : "BDS8"} · ${bds.sampleRate.toLocaleString()} Hz · payload ${offset + count}/${bds.payloadSize} bytes`,
+        detail: `BDS1 v1 · ${bds.osr === 32 ? "BDS4" : bds.osr === 64 ? "BDS8" : "BDS16"} · ${bds.sampleRate.toLocaleString()} Hz · payload ${offset + count}/${bds.payloadSize} bytes`,
       });
     }
 
