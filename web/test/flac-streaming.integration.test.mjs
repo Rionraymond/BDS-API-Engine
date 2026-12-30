@@ -31,7 +31,7 @@ function addFlacCoverArt(sourceBytes) {
     cursor += 4 + size;
   }
   if (cursor !== parsed.audioOffset || blocks.length === 0) throw new Error('Invalid FLAC metadata prefix.');
-  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=', 'base64');
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
   const mime = Buffer.from('image/png');
   const description = Buffer.from('BDS test cover');
   const u32 = (value) => { const b = Buffer.alloc(4); b.writeUInt32BE(value); return b; };
