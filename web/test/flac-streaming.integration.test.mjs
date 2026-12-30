@@ -215,7 +215,7 @@ async function convertFixtureToBds(fixture) {
   return { inputBytes: sourceBytes.length, outputBytes: bdsBytes.length, frames: Number(expectedFrames), channels: fixture.channels, profile };
 }
 
-test("simulates native FLAC, Ogg FLAC and 5.1 FLAC through streaming decode → stereo BDS → BDS decode", async () => {
+test("streams native FLAC, FLAC with embedded cover art, Ogg FLAC and 5.1 FLAC through BDS round-trip", async () => {
   const directory = mkdtempSync(join(tmpdir(), "bds-flac-sim-"));
   try {
     const wasmBytes = new Uint8Array(readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url)));
