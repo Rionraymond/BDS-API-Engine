@@ -89,7 +89,7 @@ The reproducible production-chain candidate screen was run in CI with `--nocaptu
 | near-1.925 | 1.925 | -0.925 | 13.053 | 11.208 | 1.666507 |
 | near-1.95 | 1.950 | -0.950 | 13.053 | 11.207 | 1.972638 |
 
-Interpretation: the candidates provide no material SNR improvement over the baseline in this screen. The 1.925 and 1.95 candidates also increase peak internal state, reducing margin. Therefore **no candidate is promoted**; production coefficients remain unchanged at 1.875/-0.875. These measurements are a deterministic engineering screen, not a perceptual listening test or proof of transparency.
+Interpretation: the candidates provide no material SNR improvement over the baseline in this screen. The 1.925 and 1.95 candidates also increase peak internal state, reducing margin. Therefore **no candidate was promoted at that checkpoint**; 1.875/-0.875 remained the then-current experimental baseline. This was an early screen and is superseded by the later candidate-B checkpoint below. These measurements are a deterministic engineering screen, not a perceptual listening test or proof of transparency.
 
 - Workflow `52747952215`: success.
 - Rust suite: 89 unit tests + 4 BDS16 stress tests + 1 coefficient screen + 9 format/integration tests; all passed.
@@ -99,7 +99,7 @@ Interpretation: the candidates provide no material SNR improvement over the base
 
 ## Optimization disposition
 
-Coefficient screening is complete with a **retain-baseline** decision. Filter optimization and broad objective audio-quality qualification have not yet established a measurable improvement. Keep the current experimental BDS16 coefficients until a candidate demonstrates a repeatable improvement without sacrificing state margin, BDS4/BDS8 behavior or BDS1 v1 compatibility.
+The earlier coefficient screen ended with a **retain-baseline** decision. The later candidate-B section below supersedes that early baseline choice; candidate B is the current experimental profile, with a widened 32.0 state guard and further quality limitations documented. Filter optimization and broad objective audio-quality qualification remain incomplete.
 
 
 ## Latest BDS16 candidate and real-audio checkpoint — 2026-12-30
