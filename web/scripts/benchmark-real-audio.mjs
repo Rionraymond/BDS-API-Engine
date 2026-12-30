@@ -8,7 +8,7 @@ import { patchBdsPrefix } from "../src/output.js";
 const args = process.argv.slice(2);
 const outputDir = resolve(args[0] || "./bds-real-audio-results");
 const inputPaths = args.slice(1).map((path) => resolve(path));
-if (!inputPaths.length) throw new Error("Usage: node scripts/benchmark-real-audio.mjs <output-dir> <file1.flac> [file2.flac ...]");
+if (!inputPaths.length) throw new Error("Usage: node scripts/benchmark-real-audio.mjs <output-dir> <file1.wav|flac> [more inputs]");
 mkdirSync(outputDir, { recursive: true });
 await init(new Uint8Array(readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url))));
 
@@ -134,6 +134,69 @@ function summarizeBand(item) {
 function ratioDb(numerator, denominator) {
   if (!(denominator > 0)) return null;
   return 10 * Math.log10(Math.max(numerator, 1e-300) / denominator);
+}
+
+function parseWavePcm(input, fileName) {
+  if (input.toString("ascii", 0, 4) !== "RIFF"
+      || input.toString("ascii", 8, 12) !== "WAVE") {
+    throw new Error("Invalid RIFF/WAVE file: " + fileName);
+  }
+  let offset = 12;
+  let format = null;
+  let dataOffset = -1;
+  let dataBytes = 0;
+  while (offset + 8 <= input.length) {
+    const tag = input.toString("ascii", offset, offset + 4);
+    const size = input.readUInt32LE(offset + 4);
+    const body = offset + 8;
+    if (body + size > input.length) throw new Error("Truncated WAV chunk: " + tag);
+    if (tag === "fmt ") {
+      if (size < 16) throw new Error("WAV fmt chunk is too short.");
+      format = {
+        audioFormat: input.readUInt16LE(body),
+        channels: input.readUInt16LE(body + 2),
+        sampleRate: input.readUInt32LE(body + 4),
+        blockAlign: input.readUInt16LE(body + 12),
+        bitDepth: input.readUInt16LE(body + 14),
+      };
+    } else if (tag === "data") {
+      dataOffset = body;
+      dataBytes = size;
+    }
+    offset = body + size + (size & 1);
+  }
+  if (!format || dataOffset < 0) throw new Error("WAV is missing fmt or data chunk.");
+  if (format.audioFormat !== 1 || ![1, 2].includes(format.channels)
+      || ![16, 24].includes(format.bitDepth)
+      || format.sampleRate < 1
+      || format.blockAlign !== format.channels * (format.bitDepth / 8)
+      || dataBytes % format.blockAlign !== 0) {
+    throw new Error("Unsupported or inconsistent PCM WAV layout: " + fileName);
+  }
+  const frames = dataBytes / format.blockAlign;
+  if (!Number.isSafeInteger(frames) || frames < 1) throw new Error("Invalid WAV frame count.");
+  return { ...format, dataOffset, dataBytes, frames };
+}
+
+function decodeWaveBlock(input, format, startFrame, frameCount) {
+  const left = new Float64Array(frameCount);
+  const right = new Float64Array(frameCount);
+  const bytesPerSample = format.bitDepth / 8;
+  for (let i = 0; i < frameCount; i += 1) {
+    const frameOffset = format.dataOffset + (startFrame + i) * format.blockAlign;
+    const leftRaw = format.bitDepth === 16
+      ? input.readInt16LE(frameOffset)
+      : input.readIntLE(frameOffset, 3);
+    const rightRaw = format.channels === 1
+      ? leftRaw
+      : format.bitDepth === 16
+        ? input.readInt16LE(frameOffset + bytesPerSample)
+        : input.readIntLE(frameOffset + bytesPerSample, 3);
+    const scale = format.bitDepth === 16 ? 32768 : 8_388_608;
+    left[i] = leftRaw / scale;
+    right[i] = rightRaw / scale;
+  }
+  return { left, right };
 }
 
 function createQualityAccumulator(sourceBlocks, sampleRate) {
@@ -305,54 +368,94 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
 }
 
 async function benchmark(path) {
-  const input = new Uint8Array(readFileSync(path));
-  const parsed = parseFlacMetadata(input);
-  const rate = parsed.streamInfo.sample_rate;
-  const frames = Number(parsed.streamInfo.total_samples);
-  if (!Number.isSafeInteger(frames) || frames <= 0) throw new Error("Invalid FLAC STREAMINFO total_samples: " + basename(path));
-  const bitDepth = parsed.streamInfo.bit_depth <= 16 ? 16 : 24;
+  const input = readFileSync(path);
+  const isWave = /\.wav$/i.test(path);
+  let parsed = null;
+  let wave = null;
+  let rate, frames, sourceBitDepth, channelsIn, sourceMetadata;
+  if (isWave) {
+    wave = parseWavePcm(input, basename(path));
+    rate = wave.sampleRate;
+    frames = wave.frames;
+    sourceBitDepth = wave.bitDepth;
+    channelsIn = wave.channels;
+    sourceMetadata = {};
+  } else {
+    parsed = parseFlacMetadata(new Uint8Array(input));
+    rate = parsed.streamInfo.sample_rate;
+    frames = Number(parsed.streamInfo.total_samples);
+    sourceBitDepth = parsed.streamInfo.bit_depth;
+    channelsIn = parsed.streamInfo.channels;
+    sourceMetadata = parsed.metadata;
+  }
+  if (!Number.isSafeInteger(frames) || frames <= 0) {
+    throw new Error("Invalid source frame count: " + basename(path));
+  }
+  const bitDepth = sourceBitDepth <= 16 ? 16 : 24;
   const profile = "BDS16", osr = 128;
-  const flac = new FLACDecoder();
-  await flac.ready;
+  const flac = isWave ? null : new FLACDecoder();
+  if (flac) await flac.ready;
   const encoder = new WasmBdsStreamEncoder(profile, rate, bitDepth, BigInt(frames), JSON.stringify({
-    ...parsed.metadata,
-    source: { file_name: basename(path), container: parsed.sourceContainer, sample_rate_hz: rate,
-      bit_depth: parsed.streamInfo.bit_depth, channels: parsed.streamInfo.channels, total_samples: frames },
-    benchmark: { kind: "local-real-audio", profile, osr, normalization: "none" },
+    ...sourceMetadata,
+    source: { file_name: basename(path), container: isWave ? "WAV" : parsed.sourceContainer,
+      sample_rate_hz: rate, bit_depth: sourceBitDepth, channels: channelsIn, total_samples: frames },
+    benchmark: { kind: isWave ? "synthetic-pcm-fixture" : "local-real-audio",
+      profile, osr, normalization: "none" },
   }));
-  const outputPath = join(outputDir, basename(path).replace(/\.(flac|fla)$/i, "") + ".BDS16.bds");
+  const outputPath = join(outputDir, basename(path).replace(/\.(flac|fla|wav)$/i, "") + ".BDS16.bds");
   if (existsSync(outputPath)) rmSync(outputPath);
   const prefix = encoder.prefix();
   appendFileSync(outputPath, prefix);
   const sourceBlocks = [];
   let decodedFrames = 0, inputPeak = 0;
   try {
-    for (let offset = 0; offset < input.length; offset += 4096) {
-      const result = await flac.decode(input.subarray(offset, Math.min(input.length, offset + 4096)));
-      if (result?.errors?.length) throw new Error("FLAC decode errors: " + JSON.stringify(result.errors));
-      const count = Number(result?.samplesDecoded || 0);
-      if (!count) continue;
-      const stereo = downmixFlacChannels(result.channelData);
-      sourceBlocks.push({ left: stereo.left.slice(), right: stereo.right.slice() });
-      for (let i = 0; i < count; i++) inputPeak = Math.max(inputPeak, Math.abs(stereo.left[i]), Math.abs(stereo.right[i]));
-      const payload = encoder.process(stereo.left, stereo.right);
-      if (payload.byteLength) appendFileSync(outputPath, payload);
-      decodedFrames += count;
+    if (isWave) {
+      for (let start = 0; start < frames; start += 4096) {
+        const count = Math.min(4096, frames - start);
+        const stereo = decodeWaveBlock(input, wave, start, count);
+        sourceBlocks.push({ left: stereo.left.slice(), right: stereo.right.slice() });
+        for (let i = 0; i < count; i += 1) {
+          inputPeak = Math.max(inputPeak, Math.abs(stereo.left[i]), Math.abs(stereo.right[i]));
+        }
+        const payload = encoder.process(stereo.left, stereo.right);
+        if (payload.byteLength) appendFileSync(outputPath, payload);
+        decodedFrames += count;
+      }
+    } else {
+      for (let offset = 0; offset < input.length; offset += 4096) {
+        const result = await flac.decode(input.subarray(offset, Math.min(input.length, offset + 4096)));
+        if (result?.errors?.length) throw new Error("FLAC decode errors: " + JSON.stringify(result.errors));
+        const count = Number(result?.samplesDecoded || 0);
+        if (!count) continue;
+        const stereo = downmixFlacChannels(result.channelData);
+        sourceBlocks.push({ left: stereo.left.slice(), right: stereo.right.slice() });
+        for (let i = 0; i < count; i += 1) {
+          inputPeak = Math.max(inputPeak, Math.abs(stereo.left[i]), Math.abs(stereo.right[i]));
+        }
+        const payload = encoder.process(stereo.left, stereo.right);
+        if (payload.byteLength) appendFileSync(outputPath, payload);
+        decodedFrames += count;
+      }
+      const tail = await flac.flush();
+      if (tail?.errors?.length) throw new Error("FLAC flush errors: " + JSON.stringify(tail.errors));
+      if (tail?.samplesDecoded) {
+        const stereo = downmixFlacChannels(tail.channelData);
+        sourceBlocks.push({ left: stereo.left.slice(), right: stereo.right.slice() });
+        for (let i = 0; i < stereo.left.length; i += 1) {
+          inputPeak = Math.max(inputPeak, Math.abs(stereo.left[i]), Math.abs(stereo.right[i]));
+        }
+        const payload = encoder.process(stereo.left, stereo.right);
+        if (payload.byteLength) appendFileSync(outputPath, payload);
+        decodedFrames += stereo.left.length;
+      }
     }
-    const tail = await flac.flush();
-    if (tail?.errors?.length) throw new Error("FLAC flush errors: " + JSON.stringify(tail.errors));
-    if (tail?.samplesDecoded) {
-      const stereo = downmixFlacChannels(tail.channelData);
-      sourceBlocks.push({ left: stereo.left.slice(), right: stereo.right.slice() });
-      for (let i = 0; i < stereo.left.length; i++) inputPeak = Math.max(inputPeak, Math.abs(stereo.left[i]), Math.abs(stereo.right[i]));
-      const payload = encoder.process(stereo.left, stereo.right);
-      if (payload.byteLength) appendFileSync(outputPath, payload);
-      decodedFrames += stereo.left.length;
+    if (decodedFrames !== frames) {
+      throw new Error(\`Source frame mismatch: expected \${frames}, got \${decodedFrames}\`);
     }
-    if (decodedFrames !== frames) throw new Error(`FLAC frame mismatch: expected ${frames}, got ${decodedFrames}`);
-    const stats = JSON.parse(encoder.stats_json());
+    // Include the final DSP drain in the encoder telemetry.
     const dspTail = encoder.flush_dsp();
     if (dspTail.byteLength) appendFileSync(outputPath, dspTail);
+    const stats = JSON.parse(encoder.stats_json());
     const finalParts = encoder.finalize();
     const finalPayloadTail = patchBdsPrefix(prefix, finalParts);
     if (finalPayloadTail.byteLength) appendFileSync(outputPath, finalPayloadTail);
@@ -366,7 +469,9 @@ async function benchmark(path) {
       if (gotHeader !== 44) throw new Error("Truncated BDS1 header after encode.");
       const metadataSize = header.readUInt32LE(40);
       const metadata = Buffer.alloc(metadataSize);
-      if (readSync(readFd, metadata, 0, metadataSize, 44) !== metadataSize) throw new Error("Truncated BDS1 metadata.");
+      if (readSync(readFd, metadata, 0, metadataSize, 44) !== metadataSize) {
+        throw new Error("Truncated BDS1 metadata.");
+      }
       bdsDecoder = new WasmBdsBlockDecoder(new Uint8Array(header), new Uint8Array(metadata));
       const quality = createQualityAccumulator(sourceBlocks, rate);
       const fileSize = (await import("node:fs")).statSync(outputPath).size;
@@ -376,21 +481,25 @@ async function benchmark(path) {
       while (position < fileSize) {
         const count = readSync(readFd, chunk, 0, Math.min(chunk.length, fileSize - position), position);
         if (!count) throw new Error("Unexpected EOF in BDS1 payload.");
-        quality.add(bdsDecoder.process_payload_chunk(new Uint8Array(chunk.buffer, chunk.byteOffset, count)));
+        quality.add(bdsDecoder.process_payload_chunk(new Uint8Array(
+          chunk.buffer, chunk.byteOffset, count,
+        )));
         position += count;
       }
       quality.add(bdsDecoder.finish());
       const roundTrip = quality.finish(frames);
-      return { file: basename(path), source_rate_hz: rate, source_bit_depth: parsed.streamInfo.bit_depth,
-        channels_in: parsed.streamInfo.channels, output_bit_depth: bitDepth, profile, osr,
-        frames_in: frames, frames_flac_decoded: decodedFrames, input_peak_linear: inputPeak,
-        bds_file_bytes: fileSize, encoder_stats: stats, round_trip: roundTrip };
+      return {
+        file: basename(path), source_rate_hz: rate, source_bit_depth: sourceBitDepth,
+        channels_in: channelsIn, output_bit_depth: bitDepth, profile, osr,
+        frames_in: frames, frames_source_decoded: decodedFrames, input_peak_linear: inputPeak,
+        bds_file_bytes: fileSize, encoder_stats: stats, round_trip: roundTrip,
+      };
     } finally {
       bdsDecoder?.free?.();
       closeSync(readFd);
     }
   } finally {
-    flac.free?.();
+    flac?.free?.();
     encoder.free?.();
   }
 }
