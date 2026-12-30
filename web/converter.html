@@ -45,8 +45,8 @@
       <section class="notes">
         <h2>Current conversion paths</h2>
         <ul>
-          <li>WAV PCM → BDS4/BDS8/BDS16 using the native Rust/WASM encoder.</li>
-          <li>DSF DSD64/128/256/512 → PCM → BDS8.</li>
+          <li>WAV PCM → BDS4/BDS8/BDS16 using the native Rust/WASM encoder; manual BDS16 supports 44.1 kHz through 1.536 MHz.</li>
+          <li>DSF DSD64/128/256/512 → PCM → selectable BDS8/BDS16 (manual BDS4 is rejected at mapped rates ≥192 kHz).</li>
           <li>FLAC/Ogg FLAC (mono, stereo or up to 8 channels) → streamed PCM → stereo BDS4/BDS8/BDS16, with Vorbis comments and embedded artwork imported into metadata.</li>
           <li>BDS1 → PCM WAV using the BDS decoder.</li>
         </ul>
