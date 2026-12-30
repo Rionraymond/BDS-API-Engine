@@ -76,3 +76,27 @@ Previous detailed test-count checkpoint: workflow `52742626661`, commit `e3b0836
 5. Browser integration tests, WASM build, production build and package assembly pass.
 6. Basic user-device playback regression is confirmed fixed; extended device, browser and audio-quality qualification remain outstanding.
 7. No bit-perfect, transparent-output or fidelity-superiority claim is made.
+
+
+## OSR128 coefficient screening results — 2026-12-30
+
+The reproducible production-chain candidate screen was run in CI with `--nocapture` (workflow run `52747952215`, commit `8cb3012755da64544a2332954e617f44f2ce9910`). It exercises the production FIR interpolation, ternary modulation and reconstruction path.
+
+| Candidate | a1 | a2 | Mean SNR (dB) | Minimum SNR (dB) | Peak internal state |
+|---|---:|---:|---:|---:|---:|
+| Baseline | 1.875 | -0.875 | 13.052 | 11.201 | 1.486237 |
+| near-1.90 | 1.900 | -0.900 | 13.051 | 11.201 | 1.497936 |
+| near-1.925 | 1.925 | -0.925 | 13.053 | 11.208 | 1.666507 |
+| near-1.95 | 1.950 | -0.950 | 13.053 | 11.207 | 1.972638 |
+
+Interpretation: the candidates provide no material SNR improvement over the baseline in this screen. The 1.925 and 1.95 candidates also increase peak internal state, reducing margin. Therefore **no candidate is promoted**; production coefficients remain unchanged at 1.875/-0.875. These measurements are a deterministic engineering screen, not a perceptual listening test or proof of transparency.
+
+- Workflow `52747952215`: success.
+- Rust suite: 89 unit tests + 4 BDS16 stress tests + 1 coefficient screen + 9 format/integration tests; all passed.
+- Player/FLAC integration tests: passed.
+- Production build and portable Windows package assembly/upload: passed.
+- This CI run does not replace extended long-duration physical-device playback or cross-browser qualification.
+
+## Optimization disposition
+
+Coefficient screening is complete with a **retain-baseline** decision. Filter optimization and broad objective audio-quality qualification have not yet established a measurable improvement. Keep the current experimental BDS16 coefficients until a candidate demonstrates a repeatable improvement without sacrificing state margin, BDS4/BDS8 behavior or BDS1 v1 compatibility.
