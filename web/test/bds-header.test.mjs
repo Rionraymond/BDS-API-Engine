@@ -74,3 +74,17 @@ test("BDS1 parser accepts BDS16 OSR128 and validates its metadata identity", () 
   assert.equal(parsed.osr, 128);
   assert.equal(parsed.metadata.profile, "BDS16");
 });
+
+test("BDS16 header parser accepts the supported 44.1 kHz to 1.536 MHz rate matrix", () => {
+  const rates = [
+    44_100, 48_000, 88_200, 96_000, 176_400, 192_000,
+    352_800, 384_000, 705_600, 768_000, 1_411_200, 1_536_000,
+  ];
+  for (const rate of rates) {
+    const fixture = makeHeader(rate, 128);
+    const parsed = parseBdsHeader(fixture.header, fixture.metadata, fixture.fileSize);
+    assert.equal(parsed.sampleRate, rate);
+    assert.equal(parsed.osr, 128);
+    assert.equal(parsed.metadata.profile, "BDS16");
+  }
+});
