@@ -23,8 +23,8 @@ impl WasmBdsEncoder {
     ) -> Result<WasmBdsEncoder, JsValue> {
         let selected = match profile {
             "BDS4" => Profile::Bds4,
-            "BDS8" => Profile::Bds8,
-            _ => return Err(JsValue::from_str("profile must be BDS4 or BDS8")),
+            "BDS8" => Profile::Bds8,\n            "BDS16" => Profile::Bds16,
+            _ => return Err(JsValue::from_str("profile must be BDS4, BDS8 or BDS16")),
         };
         let metadata: Value = serde_json::from_str(metadata_json)
             .map_err(|e| JsValue::from_str(&format!("invalid metadata JSON: {e}")))?;
