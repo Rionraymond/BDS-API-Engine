@@ -100,3 +100,57 @@ Interpretation: the candidates provide no material SNR improvement over the base
 ## Optimization disposition
 
 Coefficient screening is complete with a **retain-baseline** decision. Filter optimization and broad objective audio-quality qualification have not yet established a measurable improvement. Keep the current experimental BDS16 coefficients until a candidate demonstrates a repeatable improvement without sacrificing state margin, BDS4/BDS8 behavior or BDS1 v1 compatibility.
+
+
+## Latest BDS16 candidate and real-audio checkpoint — 2026-12-30
+
+The current experimental profile is **EF2 candidate B** (feedback 0.25 / 0.75, state guard 32.0). Candidate D (0.0 / 1.0) was screened as a DC-preserving alternative, but showed materially lower SNR on ordinary tone/multitone fixtures and was not retained. Candidate C (0.8 / 0.0) was rejected because it failed the DC symbol-balance test. Candidate B is retained for continued qualification, not promoted as a production-quality codec.
+
+### Full-duration near-Nyquist stability matrix
+
+CI workflow `52770201615` passed a two-second, 44.1 kHz production-chain stress test at input amplitudes 0.85, 0.98 and 0.999. No overloads were recorded with the 32.0 state guard. Peak states:
+
+| Amplitude | Left peak state | Right peak state | Overloads |
+|---:|---:|---:|---:|
+| 0.85 | 17.9464 | 12.3645 | 0 |
+| 0.98 | 27.5200 | 20.5295 | 0 |
+| 0.999 | 28.8297 | 21.7628 | 0 |
+
+This only establishes bounded behavior for this tested matrix and duration. It is not a universal stability proof.
+
+### Synthetic BDS16 round-trip results
+
+CI workflow `52770201615`:
+
+| Signal | SNR |
+|---|---:|
+| Stereo tone, 48 kHz | 43.12 dB |
+| Pink noise, mono 44.1 kHz | 23.71 dB |
+| Hot multitone, 96 kHz | 54.15 dB |
+| Near-Nyquist multitone, 44.1 kHz | 7.69 dB |
+| High-level near-Nyquist, 44.1 kHz | 5.98 dB |
+| Digital silence, 192 kHz | Exact zero error |
+| Transient, stereo 48 kHz | 33.39 dB |
+
+The very low near-Nyquist SNR is an unresolved quality limitation. No fidelity-superiority claim is justified.
+
+### User-source excerpt measurements
+
+Three accessible FLACs were tested using five-second loudest-window excerpts, no normalization:
+
+| Source | Rate | SNR | Encoder overloads | Added DC |
+|---|---:|---:|---:|---:|
+| AISURU YOUNI (Cover) — kotoha | 48 kHz | 41.25 dB | 0 | below 0.008 ppm |
+| Beyond Dimension — J.Fla | 44.1 kHz | 46.65 dB | 0 | below 0.121 ppm |
+| コトノハ — Kotonoha — tuki | 48 kHz | 46.70 dB | 0 | below 0.034 ppm |
+
+These are short excerpts, not full-track validation. The accessible Library did not contain the fourth Aitakatta 2026 FLAC. Beyond Dimension's decoded sample peak reached 1.019 due to reconstruction overshoot; this should be evaluated for playback headroom.
+
+### Player, FLAC and tooling fixes
+
+- FFmpeg is installed and verified before FLAC integration tests; the previous `spawnSync ffmpeg ENOENT` error is resolved.
+- FLAC PICTURE metadata is now covered by an integration fixture and is verified to survive FLAC → BDS1 conversion.
+- The player displays embedded cover art from BDS1 metadata and falls back safely when it is absent/unsupported. Stale image-load events are ignored during track switching.
+- The FLAC decoder's signed full-scale normalization can return `-1.0000305` for the minimum signed 16-bit sample. The FLAC downmix path clamps only out-of-range decoder rounding values to [-1, 1] and leaves valid buffers unchanged.
+- Offline real-audio benchmark kit smoke test passed; artifact ID `18250615114`. Windows package artifact ID `18249881905`. Synthetic quality report artifact ID `18250406450`.
+- Full local 30-second excerpt benchmarking exceeded the five-minute runtime limit. OSR128 conversion performance still needs optimization. A visual browser smoke test was blocked by the local browser environment's localhost policy and is not counted as passed.
