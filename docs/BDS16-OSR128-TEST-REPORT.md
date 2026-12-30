@@ -6,16 +6,18 @@ Status: **experimental / validation in progress**
 
 - Added the BDS16 profile identifier to the BDS1 v1 OSR mapping: OSR128.
 - Extended Rust FIR interpolation, ternary modulator, encoder and decoder paths to accept OSR128.
-- Exposed BDS16 in the browser converter for WAV PCM and FLAC/Ogg FLAC inputs.
+- Exposed BDS16 in the browser converter for WAV PCM, FLAC/Ogg FLAC, and DSF-derived PCM inputs.
+- Added profile selection to the DSF WASM block encoder, preserving the existing BDS8 default for native callers that use the legacy Rust constructor.
+- Added BDS16 coverage for standard PCM rates from 44.1 kHz through the maximum DSF-mapped PCM rate of 1.536 MHz, plus DSD64/128/256/512 conversions.
 - Added BDS16 recognition to the browser BDS1 header parser.
 - Kept the BDS1 v1 44-byte header and Radix-3 payload layout unchanged.
 - Added initial OSR128 stress, encoder/decoder round-trip and browser-header regression tests.
 
 ## Profile selection
 
-- Manual: BDS4, BDS8 or BDS16, subject to existing source-rate restrictions and runtime support.
+- Manual: BDS4, BDS8 or BDS16. BDS16 is intended to accept the full current BDS1 PCM rate domain from 44.1 kHz through 1.536 MHz, with 16-/24-bit container support. BDS4 remains disallowed at 192 kHz and above.
 - Automatic: BDS4 below 192 kHz; BDS8 from 192 kHz to below 384 kHz; BDS16 from 384 kHz.
-- DSF conversion remains on its existing BDS8 path and does not yet honor the manual selector.
+- DSF conversion now honors manual profile selection. Automatic DSF mapping selects BDS8 for DSD64-derived 192 kHz PCM and BDS16 for DSD128/256/512-derived 384 kHz, 768 kHz and 1.536 MHz PCM.
 
 ## Important qualification note
 
@@ -30,12 +32,15 @@ The current BDS16 modulator uses the BDS8 EF2 feedback coefficients as a **provi
 | WASM build | Pending CI |
 | Web application build | Pending CI |
 | BDS16 encoder/decoder exact-frame round trip | Pending CI |
+| BDS16 PCM rate matrix (44.1 kHz–1.536 MHz) | Added; pending CI |
+| BDS16 DSF DSD64–DSD512 matrix | Added; pending CI |
+| Manual/automatic DSF profile selector | Implemented; pending CI |
 | Physical Windows playback | Not yet tested |
 | Objective BDS4/BDS8/BDS16 audio-quality comparison | Not yet tested |
 
 ## Acceptance criteria
 
-1. BDS16 encodes and decodes BDS1 v1 files with OSR128.
+1. BDS16 encodes and decodes BDS1 v1 files with OSR128 across the supported 44.1 kHz–1.536 MHz rate range.
 2. Metadata profile and header OSR agree.
 3. CRC32, payload geometry and exact decoded frame count validate.
 4. Existing BDS4/BDS8 tests remain green.
