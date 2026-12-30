@@ -5,9 +5,27 @@ const convertButton = document.querySelector("#convert");
 const status = document.querySelector("#status");
 const progressFill = document.querySelector("#progress-fill");
 const download = document.querySelector("#download");
+const profileSelect = document.querySelector("#bds-profile");
+const profileHelp = document.querySelector("#profile-help");
 let activeUrl = null;
 let busy = false;
 const worker = new Worker(new URL("./encoder.worker.js", import.meta.url), { type: "module" });
+
+function updateProfileControl(file) {
+  const name = file.name.toLowerCase();
+  const isDsf = name.endsWith(".dsf");
+  const isBds = name.endsWith(".bds");
+  profileSelect.disabled = isDsf || isBds;
+  if (isDsf) {
+    profileSelect.value = "BDS8";
+    profileHelp.textContent = "DSF input is converted through PCM rates of 192 kHz or higher, so BDS8 / OSR64 is required.";
+  } else if (isBds) {
+    profileHelp.textContent = "BDS input is decoded to WAV; the profile selector does not apply.";
+  } else {
+    profileSelect.disabled = false;
+    profileHelp.textContent = "Automatic selects BDS4 below 192 kHz and BDS8 at 192 kHz or above. BDS4 is not valid at 192 kHz or above.";
+  }
+}
 
 function formatBytes(bytes) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
@@ -23,6 +41,7 @@ input.addEventListener("change", () => {
   fileLabel.textContent = file.name;
   selectedFile.textContent = `${file.name} · ${formatBytes(file.size)}`;
   convertButton.disabled = busy;
+  updateProfileControl(file);
   download.hidden = true;
   status.textContent = "Ready to convert.";
   progressFill.style.width = "0%";
@@ -61,7 +80,7 @@ convertButton.addEventListener("click", async () => {
       return;
     }
   }
-  worker.postMessage({ type: "encode", file, outputHandle });
+  worker.postMessage({ type: "encode", file, outputHandle, requestedProfile: profileSelect.value });
 });
 worker.addEventListener("message", (event) => {
   const message = event.data;
