@@ -92,7 +92,7 @@ fn design_interpolator(
     passband_edge_input_nyquist: f64,
     stopband_edge_input_nyquist: f64,
 ) -> Result<(Vec<f64>, f64), DspError> {
-    if !matches!(osr, 32 | 64) { return Err(DspError::InvalidProfileRate); }
+    if !matches!(osr, 32 | 64 | 128) { return Err(DspError::InvalidProfileRate); }
     if !attenuation_db.is_finite() || !(21.0..=140.0).contains(&attenuation_db) {
         return Err(DspError::InvalidAttenuation);
     }
@@ -336,7 +336,7 @@ impl ChannelEncoder {
         let interpolator = PolyphaseInterpolator::new(&design.taps, osr)?;
         let config: ModulatorConfig = match profile {
             Profile::Bds4 => BDS4_EF2_REFERENCE,
-            Profile::Bds8 => BDS8_EF2_REFERENCE,
+            Profile::Bds8 => BDS8_EF2_REFERENCE,\n            Profile::Bds16 => crate::modulator::BDS16_EF2_EXPERIMENTAL,
         };
         let modulator = TernaryModulator::new(config)?;
         Ok(Self { interpolator, modulator, design })
