@@ -54,7 +54,7 @@ async function benchmark(path) {
       bit_depth: parsed.streamInfo.bit_depth, channels: parsed.streamInfo.channels, total_samples: frames },
     benchmark: { kind: "local-real-audio", profile, osr, normalization: "none" },
   }));
-  const outputPath = join(outputDir, basename(path).replace(/\\.(flac|fla)$/i, "") + ".BDS16.bds");
+  const outputPath = join(outputDir, basename(path).replace(/\.(flac|fla)$/i, "") + ".BDS16.bds");
   if (existsSync(outputPath)) rmSync(outputPath);
   const prefix = encoder.prefix();
   appendFileSync(outputPath, prefix);
