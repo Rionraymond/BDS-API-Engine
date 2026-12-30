@@ -64,27 +64,27 @@ jobs:
           cp -R web/node_modules/@wasm-audio-decoders "$kit/node_modules/"
           printf '{"private":true,"type":"module"}\n' > "$kit/package.json"
           cat > "$kit/README.txt" <<'EOF'
-BDS16 REAL-AUDIO BENCHMARK KIT
+          BDS16 REAL-AUDIO BENCHMARK KIT
 
-Runs the exact Rust/WASM BDS16 encoder/decoder benchmark locally. Audio files remain on this computer and are not uploaded.
+          Runs the exact Rust/WASM BDS16 encoder/decoder benchmark locally. Audio files remain on this computer and are not uploaded.
 
-Requirements: Node.js 20 or newer. No npm install, Rust, wasm-pack, or internet connection is required after this kit is extracted.
+          Requirements: Node.js 20 or newer. No npm install, Rust, wasm-pack, or internet connection is required after this kit is extracted.
 
-Command Prompt / PowerShell:
-  node scripts/benchmark-real-audio.mjs results "C:\\Audio\\track1.flac" "C:\\Audio\\track2.flac"
+          Command Prompt / PowerShell:
+            node scripts/benchmark-real-audio.mjs results "C:\\Audio\\track1.flac" "C:\\Audio\\track2.flac"
 
-Accepted inputs: FLAC and PCM WAV. The output directory contains BDS16-real-audio-benchmark.json and encoded .bds files.
+          Accepted inputs: FLAC and PCM WAV. The output directory contains BDS16-real-audio-benchmark.json and encoded .bds files.
 
-Do not normalize the source files before testing. The runner uses BDS16 OSR128 and preserves the source signal level.
-EOF
+          Do not normalize the source files before testing. The runner uses BDS16 OSR128 and preserves the source signal level.
+          EOF
           cat > "$kit/Run-Benchmark.bat" <<'EOF'
-@echo off
-cd /d "%~dp0"
-where node >nul 2>nul || (echo Node.js 20+ is required. & pause & exit /b 1)
-if "%~1"=="" (echo Usage: Run-Benchmark.bat results "C:\\Audio\\track.flac" [more files] & pause & exit /b 1)
-node scripts\benchmark-real-audio.mjs %*
-if errorlevel 1 pause
-EOF
+          @echo off
+          cd /d "%~dp0"
+          where node >nul 2>nul || (echo Node.js 20+ is required. & pause & exit /b 1)
+          if "%~1"=="" (echo Usage: Run-Benchmark.bat results "C:\\Audio\\track.flac" [more files] & pause & exit /b 1)
+          node scripts\benchmark-real-audio.mjs %*
+          if errorlevel 1 pause
+          EOF
           (cd release && zip -qr BDS16-Real-Audio-Benchmark.zip BDS16-Real-Audio-Benchmark)
       - name: Upload offline local real-audio benchmark kit
         uses: actions/upload-artifact@v4
