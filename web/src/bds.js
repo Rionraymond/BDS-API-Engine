@@ -68,7 +68,7 @@ export function parseBdsHeader(headerInput, metadataInput, fileSize) {
   const payloadCrc32 = view.getUint32(36, true);
   const metadataSize = view.getUint32(40, true);
   if (sampleRate === 0 || ![16, 24].includes(bitDepth) || channels !== 2
-      || ![32, 64].includes(osr) || reserved !== 0 || frameCountBig === 0n
+      || ![32, 64, 128].includes(osr) || reserved !== 0 || frameCountBig === 0n
       || metadataSize === 0 || metadataSize > MAX_METADATA_SIZE) {
     throw new Error("Unsupported BDS1 header fields.");
   }
@@ -98,7 +98,7 @@ export function parseBdsHeader(headerInput, metadataInput, fileSize) {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     throw new Error("BDS1 metadata must be a JSON object.");
   }
-  const expectedProfile = osr === 32 ? "BDS4" : "BDS8";
+  const expectedProfile = osr === 32 ? "BDS4" : osr === 64 ? "BDS8" : "BDS16";
   if ((metadata.profile !== undefined && metadata.profile !== expectedProfile)
       || (metadata.osr !== undefined && metadata.osr !== osr)) {
     throw new Error("BDS1 metadata profile conflicts with the fixed header.");
