@@ -23,7 +23,7 @@ function updateProfileControl(file) {
     profileHelp.textContent = "BDS input is decoded to WAV; the profile selector does not apply.";
   } else {
     profileSelect.disabled = false;
-    profileHelp.textContent = "Automatic selects BDS4 below 192 kHz and BDS8 at 192 kHz or above. BDS4 is not valid at 192 kHz or above.";
+    profileHelp.textContent = "Automatic selects BDS4 below 192 kHz, BDS8 from 192 kHz to below 384 kHz, and experimental BDS16 from 384 kHz. BDS4 is not valid at 192 kHz or above.";
   }
 }
 
