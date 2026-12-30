@@ -15,7 +15,7 @@ function updateProfileControl(file) {
   const name = file.name.toLowerCase();
   const isDsf = name.endsWith(".dsf");
   const isBds = name.endsWith(".bds");
-  profileSelect.disabled = isDsf || isBds;
+  profileSelect.disabled = isBds;
   if (isDsf) {
     profileSelect.value = "auto";
     profileHelp.textContent = "DSF DSD64–DSD512 maps to PCM 192 kHz–1.536 MHz. Automatic selects BDS8 at 192 kHz and BDS16 from 384 kHz; BDS16 is also available manually at every mapped rate.";
