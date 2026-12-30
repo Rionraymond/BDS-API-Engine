@@ -7,7 +7,7 @@
 
 use crate::modulator::{
     ModulatorConfig, ModulatorError, ModulatorStats, TernaryModulator,
-    BDS4_EF2_REFERENCE, BDS8_EF2_REFERENCE, BDS16_EF2_EXPERIMENTAL,
+    BDS4_EF2_REFERENCE, BDS8_EF2_REFERENCE, BDS16_EF1_EXPERIMENTAL,
 };
 use crate::Profile;
 
