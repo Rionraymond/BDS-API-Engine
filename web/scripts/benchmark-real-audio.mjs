@@ -23,7 +23,7 @@ const SPECTRUM_BANDS = [
   { lower: 0.95, upper: 1.00 },
 ];
 
-function fftPower(samples) {
+function fftSpectrum(samples) {
   const n = samples.length;
   const real = new Float64Array(n);
   const imag = new Float64Array(n);
@@ -68,25 +68,67 @@ function fftPower(samples) {
       }
     }
   }
+  return { real: real.subarray(0, n / 2 + 1), imag: imag.subarray(0, n / 2 + 1) };
+}
 
-  const power = new Float64Array(n / 2 + 1);
-  for (let k = 0; k <= n / 2; k += 1) {
-    power[k] = real[k] * real[k] + imag[k] * imag[k];
-  }
-  return power;
+function createBandTotals() {
+  return SPECTRUM_BANDS.map(() => ({
+    sourcePower: 0, decodedPower: 0, crossReal: 0, crossImag: 0, bins: 0,
+  }));
 }
 
 function addSpectralBands(source, decoded, totals) {
-  const sourcePower = fftPower(source);
-  const decodedPower = fftPower(decoded);
-  for (let k = 1; k < sourcePower.length; k += 1) {
+  const x = fftSpectrum(source);
+  const y = fftSpectrum(decoded);
+  let maxSourcePower = 0;
+  for (let k = 1; k < x.real.length; k += 1) {
+    maxSourcePower = Math.max(maxSourcePower, x.real[k] ** 2 + x.imag[k] ** 2);
+  }
+  // Ignore bins below -100 dB of the strongest source bin in this window.
+  // This avoids presenting decoder-only noise as enormous positive gain in
+  // bands where the source contains effectively no measurable signal.
+  const sourceFloor = maxSourcePower * 1e-10;
+  for (let k = 1; k < x.real.length; k += 1) {
+    const sourcePower = x.real[k] ** 2 + x.imag[k] ** 2;
+    if (sourcePower < sourceFloor) continue;
+    const decodedPower = y.real[k] ** 2 + y.imag[k] ** 2;
     const fractionOfNyquist = (2 * k) / FFT_SIZE;
     const band = SPECTRUM_BANDS.findIndex((item) =>
       fractionOfNyquist >= item.lower && fractionOfNyquist < item.upper);
     if (band < 0) continue;
-    totals.source[band] += sourcePower[k];
-    totals.decoded[band] += decodedPower[k];
+    const item = totals[band];
+    item.sourcePower += sourcePower;
+    item.decodedPower += decodedPower;
+    // X * conjugate(Y); magnitude gives the coherent source-to-output
+    // transfer estimate, while its remainder measures uncorrelated output.
+    item.crossReal += x.real[k] * y.real[k] + x.imag[k] * y.imag[k];
+    item.crossImag += x.imag[k] * y.real[k] - x.real[k] * y.imag[k];
+    item.bins += 1;
   }
+}
+
+function summarizeBand(item) {
+  if (!(item.sourcePower > 0) || item.bins === 0) {
+    return {
+      transfer_gain_db: null, coherence: null, uncorrelated_noise_to_source_db: null,
+      source_energy: item.sourcePower, decoded_energy: item.decodedPower,
+      measured_bins: item.bins,
+    };
+  }
+  const crossPower = item.crossReal ** 2 + item.crossImag ** 2;
+  const coherentOutputPower = crossPower / item.sourcePower;
+  const residualNoisePower = Math.max(0, item.decodedPower - coherentOutputPower);
+  const coherence = item.decodedPower > 0
+    ? Math.max(0, Math.min(1, coherentOutputPower / item.decodedPower))
+    : null;
+  return {
+    transfer_gain_db: ratioDb(coherentOutputPower, item.sourcePower),
+    coherence,
+    uncorrelated_noise_to_source_db: ratioDb(residualNoisePower, item.sourcePower),
+    source_energy: item.sourcePower,
+    decoded_energy: item.decodedPower,
+    measured_bins: item.bins,
+  };
 }
 
 function ratioDb(numerator, denominator) {
@@ -111,10 +153,8 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
     sourceRight: new Float64Array(FFT_SIZE),
     decodedLeft: new Float64Array(FFT_SIZE),
     decodedRight: new Float64Array(FFT_SIZE),
-    sourceLeftBands: new Array(SPECTRUM_BANDS.length).fill(0),
-    sourceRightBands: new Array(SPECTRUM_BANDS.length).fill(0),
-    decodedLeftBands: new Array(SPECTRUM_BANDS.length).fill(0),
-    decodedRightBands: new Array(SPECTRUM_BANDS.length).fill(0),
+    sourceLeftBands: createBandTotals(),
+    sourceRightBands: createBandTotals(),
     windows: 0,
     nextStart: 0,
   };
@@ -156,12 +196,8 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
         spectral.decodedLeft[spectralIndex] = decodedLeft;
         spectral.decodedRight[spectralIndex] = decodedRight;
         if (spectralIndex === FFT_SIZE - 1) {
-          addSpectralBands(spectral.sourceLeft, spectral.decodedLeft, {
-            source: spectral.sourceLeftBands, decoded: spectral.decodedLeftBands,
-          });
-          addSpectralBands(spectral.sourceRight, spectral.decodedRight, {
-            source: spectral.sourceRightBands, decoded: spectral.decodedRightBands,
-          });
+          addSpectralBands(spectral.sourceLeft, spectral.decodedLeft, spectral.sourceLeftBands);
+          addSpectralBands(spectral.sourceRight, spectral.decodedRight, spectral.sourceRightBands);
           spectral.windows += 1;
           spectral.nextStart += Math.max(FFT_SIZE, Math.round(sampleRate * SPECTRUM_INTERVAL_SECONDS));
         }
@@ -203,18 +239,35 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
     const bestLag = alignmentScores.filter(item => item.snr_db !== null)
       .sort((a, b) => b.snr_db - a.snr_db)[0] || null;
     const frequencyBands = SPECTRUM_BANDS.map((band, index) => {
-      const sourceLeft = spectral.sourceLeftBands[index];
-      const sourceRight = spectral.sourceRightBands[index];
-      const decodedLeft = spectral.decodedLeftBands[index];
-      const decodedRight = spectral.decodedRightBands[index];
+      const left = summarizeBand(spectral.sourceLeftBands[index]);
+      const right = summarizeBand(spectral.sourceRightBands[index]);
+      const combined = summarizeBand({
+        sourcePower: spectral.sourceLeftBands[index].sourcePower
+          + spectral.sourceRightBands[index].sourcePower,
+        decodedPower: spectral.sourceLeftBands[index].decodedPower
+          + spectral.sourceRightBands[index].decodedPower,
+        crossReal: spectral.sourceLeftBands[index].crossReal
+          + spectral.sourceRightBands[index].crossReal,
+        crossImag: spectral.sourceLeftBands[index].crossImag
+          + spectral.sourceRightBands[index].crossImag,
+        bins: spectral.sourceLeftBands[index].bins
+          + spectral.sourceRightBands[index].bins,
+      });
       return {
         lower_nyquist_fraction: band.lower,
         upper_nyquist_fraction: band.upper,
-        left_gain_db: ratioDb(decodedLeft, sourceLeft),
-        right_gain_db: ratioDb(decodedRight, sourceRight),
-        combined_gain_db: ratioDb(decodedLeft + decodedRight, sourceLeft + sourceRight),
-        source_energy: sourceLeft + sourceRight,
-        decoded_energy: decodedLeft + decodedRight,
+        left_gain_db: left.transfer_gain_db,
+        right_gain_db: right.transfer_gain_db,
+        combined_gain_db: combined.transfer_gain_db,
+        left_coherence: left.coherence,
+        right_coherence: right.coherence,
+        combined_coherence: combined.coherence,
+        left_noise_to_source_db: left.uncorrelated_noise_to_source_db,
+        right_noise_to_source_db: right.uncorrelated_noise_to_source_db,
+        combined_noise_to_source_db: combined.uncorrelated_noise_to_source_db,
+        measured_bins: combined.measured_bins,
+        source_energy: combined.source_energy,
+        decoded_energy: combined.decoded_energy,
       };
     });
     return {
@@ -241,7 +294,7 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
           ? bestLag.snr_db - zeroLag.snr_db : null,
       },
       frequency_response: {
-        method: "Hann-windowed FFT; non-overlapping 8192-frame windows sampled every 5 seconds",
+        method: "Hann-windowed cross-spectrum; coherent transfer and uncorrelated residual noise, 8192-frame windows every 5 seconds; bins below -100 dB source peak omitted",
         nyquist_hz: sampleRate / 2,
         windows: spectral.windows,
         bands: frequencyBands,
