@@ -13,6 +13,7 @@ mkdirSync(outputDir, { recursive: true });
 await init(new Uint8Array(readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url))));
 
 const FFT_SIZE = 8192;
+const ALIGNMENT_FRAMES = 8192;
 const SPECTRUM_INTERVAL_SECONDS = 5;
 const SPECTRUM_BANDS = [
   { lower: 0.00, upper: 0.25 },
@@ -99,6 +100,12 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
   let sourceSumLeft = 0, sourceSumRight = 0;
   let decodedSumLeft = 0, decodedSumRight = 0;
 
+  const alignment = {
+    sourceLeft: new Float64Array(ALIGNMENT_FRAMES),
+    sourceRight: new Float64Array(ALIGNMENT_FRAMES),
+    decodedLeft: new Float64Array(ALIGNMENT_FRAMES),
+    decodedRight: new Float64Array(ALIGNMENT_FRAMES),
+  };
   const spectral = {
     sourceLeft: new Float64Array(FFT_SIZE),
     sourceRight: new Float64Array(FFT_SIZE),
@@ -135,6 +142,13 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
       decodedSumLeft += decodedLeft;
       decodedSumRight += decodedRight;
 
+      if (frames < ALIGNMENT_FRAMES) {
+        alignment.sourceLeft[frames] = sourceLeft;
+        alignment.sourceRight[frames] = sourceRight;
+        alignment.decodedLeft[frames] = decodedLeft;
+        alignment.decodedRight[frames] = decodedRight;
+      }
+
       const spectralIndex = frames - spectral.nextStart;
       if (spectralIndex >= 0 && spectralIndex < FFT_SIZE) {
         spectral.sourceLeft[spectralIndex] = sourceLeft;
@@ -164,6 +178,30 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
     const dcSourceRight = sourceSumRight / frames;
     const dcDecodedLeft = decodedSumLeft / frames;
     const dcDecodedRight = decodedSumRight / frames;
+    const alignmentScores = [];
+    if (frames >= ALIGNMENT_FRAMES && signal > 0) {
+      for (let lag = -4; lag <= 4; lag += 1) {
+        const start = Math.max(0, -lag);
+        const end = Math.min(ALIGNMENT_FRAMES, ALIGNMENT_FRAMES - lag);
+        let windowSignal = 0, windowError = 0;
+        for (let i = start; i < end; i += 1) {
+          const sourceLeft = alignment.sourceLeft[i];
+          const sourceRight = alignment.sourceRight[i];
+          const decodedLeft = alignment.decodedLeft[i + lag];
+          const decodedRight = alignment.decodedRight[i + lag];
+          windowSignal += sourceLeft * sourceLeft + sourceRight * sourceRight;
+          windowError += (sourceLeft - decodedLeft) ** 2 + (sourceRight - decodedRight) ** 2;
+        }
+        alignmentScores.push({
+          lag_frames: lag,
+          snr_db: windowError === 0 ? null : 10 * Math.log10(windowSignal / windowError),
+          error_rms: Math.sqrt(windowError / (Math.max(1, end - start) * 2)),
+        });
+      }
+    }
+    const zeroLag = alignmentScores.find(item => item.lag_frames === 0) || null;
+    const bestLag = alignmentScores.filter(item => item.snr_db !== null)
+      .sort((a, b) => b.snr_db - a.snr_db)[0] || null;
     const frequencyBands = SPECTRUM_BANDS.map((band, index) => {
       const sourceLeft = spectral.sourceLeftBands[index];
       const sourceRight = spectral.sourceRightBands[index];
@@ -192,6 +230,15 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
         decoded_right_ppm: dcDecodedRight * 1e6,
         added_left_ppm: (dcDecodedLeft - dcSourceLeft) * 1e6,
         added_right_ppm: (dcDecodedRight - dcSourceRight) * 1e6,
+      },
+      alignment_diagnostic: {
+        method: "first 8192 stereo frames; integer lag scan from -4 to +4 frames",
+        zero_lag_snr_db: zeroLag?.snr_db ?? null,
+        best_lag_frames: bestLag?.lag_frames ?? null,
+        best_lag_snr_db: bestLag?.snr_db ?? null,
+        best_lag_error_rms: bestLag?.error_rms ?? null,
+        best_lag_snr_improvement_db: zeroLag && bestLag
+          ? bestLag.snr_db - zeroLag.snr_db : null,
       },
       frequency_response: {
         method: "Hann-windowed FFT; non-overlapping 8192-frame windows sampled every 5 seconds",
@@ -307,4 +354,7 @@ writeFileSync(reportPath, JSON.stringify({
 }, null, 2));
 console.log("Report:", reportPath);
 for (const result of results) console.log(result.file, JSON.stringify(result.round_trip),
-  "overloads L/R:", result.encoder_stats.left.overload_count, result.encoder_stats.right.overload_count);
+  "overloads L/R:", result.encoder_stats.left.overload_count, result.encoder_stats.right.overload_count,
+  "state peaks L/R:",
+  result.encoder_stats.left.peak_state_1, result.encoder_stats.left.peak_state_2,
+  result.encoder_stats.right.peak_state_1, result.encoder_stats.right.peak_state_2);
