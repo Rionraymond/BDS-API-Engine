@@ -367,7 +367,13 @@ pub struct DsfBdsStreamEncoder<R: Read> {
     dsd_flushed: bool,
 }
 impl<R: Read> DsfBdsStreamEncoder<R> {
-    pub fn new(input: R, bit_depth: u8, mut metadata: Value) -> Result<Self, EncoderError> {
+    pub fn new(input: R, bit_depth: u8, metadata: Value) -> Result<Self, EncoderError> {
+        Self::new_with_profile(input, bit_depth, metadata, Profile::Bds8)
+    }
+
+    pub fn new_with_profile(
+        input: R, bit_depth: u8, mut metadata: Value, profile: Profile,
+    ) -> Result<Self, EncoderError> {
         let dsf = DsfToPcm::new(input)?;
         let info = dsf.reader.info;
         let mapping = dsd_rate_mapping(info.sample_rate_hz)?;
@@ -382,7 +388,7 @@ impl<R: Read> DsfBdsStreamEncoder<R> {
             }
         }
         let bds = BdsStreamEncoder::new(
-            Profile::Bds8, mapping.pcm_rate_hz, bit_depth,
+            profile, mapping.pcm_rate_hz, bit_depth,
             info.nominal_pcm_frames, metadata,
         )?;
         Ok(Self { dsf, bds, dsd_flushed: false })
@@ -450,7 +456,19 @@ impl DsdBdsBlockEncoder {
         native_rate_hz: u32,
         sample_count_per_channel: u64,
         bit_depth: u8,
+        metadata: Value,
+    ) -> Result<Self, EncoderError> {
+        Self::new_with_profile(
+            native_rate_hz, sample_count_per_channel, bit_depth, metadata, Profile::Bds8,
+        )
+    }
+
+    pub fn new_with_profile(
+        native_rate_hz: u32,
+        sample_count_per_channel: u64,
+        bit_depth: u8,
         mut metadata: Value,
+        profile: Profile,
     ) -> Result<Self, EncoderError> {
         if sample_count_per_channel == 0 || !metadata.is_object() {
             return Err(EncoderError::InvalidMetadata);
@@ -473,7 +491,7 @@ impl DsdBdsBlockEncoder {
             }
         }
         let bds = BdsStreamEncoder::new(
-            Profile::Bds8, mapping.pcm_rate_hz, bit_depth,
+            profile, mapping.pcm_rate_hz, bit_depth,
             expected_pcm_frames, metadata,
         )?;
         Ok(Self {
