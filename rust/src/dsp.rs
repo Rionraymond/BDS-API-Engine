@@ -200,7 +200,7 @@ pub struct PolyphaseInterpolator {
 }
 impl PolyphaseInterpolator {
     pub fn new(taps: &[f64], osr: usize) -> Result<Self, DspError> {
-        if !matches!(osr, 32 | 64) || taps.is_empty() || taps.len() % 2 == 0
+        if !matches!(osr, 32 | 64 | 128) || taps.is_empty() || taps.len() % 2 == 0
             || taps.iter().any(|v| !v.is_finite()) {
             return Err(DspError::InvalidFirEdges);
         }
