@@ -44,7 +44,10 @@ makeWave("stereo-tone-48k.wav", 48_000, 2, 4, (frame, channel, rate) =>
 
 let rng = 0x12345678;
 let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0;
-makeWave("pink-noise-mono-44k.wav", 44_100, 1, 3, () => {
+const pinkFrames = 44_100 * 3;
+const pinkSamples = new Float64Array(pinkFrames);
+let pinkSum = 0;
+for (let frame = 0; frame < pinkFrames; frame += 1) {
   rng = (Math.imul(rng, 1_664_525) + 1_013_904_223) >>> 0;
   const white = (rng / 0x80000000) - 1;
   b0 = 0.99886 * b0 + white * 0.0555179;
@@ -53,8 +56,13 @@ makeWave("pink-noise-mono-44k.wav", 44_100, 1, 3, () => {
   b3 = 0.86650 * b3 + white * 0.3104856;
   b4 = 0.55 * b4 + white * 0.5329522;
   b5 = -0.7616 * b5 - white * 0.0168980;
-  return 0.15 * (b0 + b1 + b2 + b3 + b4 + b5 + white * 0.5362);
-});
+  const sample = 0.15 * (b0 + b1 + b2 + b3 + b4 + b5 + white * 0.5362);
+  pinkSamples[frame] = sample;
+  pinkSum += sample;
+}
+const pinkMean = pinkSum / pinkFrames;
+for (let frame = 0; frame < pinkFrames; frame += 1) pinkSamples[frame] -= pinkMean;
+makeWave("pink-noise-mono-44k.wav", 44_100, 1, 3, (frame) => pinkSamples[frame]);
 
 makeWave("hot-multitone-96k.wav", 96_000, 2, 3, (frame, channel, rate) =>
   (channel === 0 ? 0.82 * Math.sin(2 * Math.PI * 997 * frame / rate)
