@@ -27,6 +27,15 @@
         </label>
         <input id="source-file" type="file" accept=".wav,.dsf,.flac,.ogg,.oga,.bds,audio/wav,audio/flac,audio/ogg" />
         <div class="selected-file" id="selected-file">No file selected</div>
+        <div class="profile-control">
+          <label for="bds-profile">BDS encoding profile</label>
+          <select id="bds-profile">
+            <option value="auto">Automatic (recommended)</option>
+            <option value="BDS4">BDS4 · OSR32</option>
+            <option value="BDS8">BDS8 · OSR64</option>
+          </select>
+          <p id="profile-help">Automatic: BDS4 below 192 kHz, BDS8 at 192 kHz and above. DSF conversion uses BDS8.</p>
+        </div>
         <button id="convert" disabled>Start conversion</button>
         <div class="progress-track" aria-hidden="true"><div id="progress-fill"></div></div>
         <p id="status" role="status" aria-live="polite">Select a file to begin.</p>
