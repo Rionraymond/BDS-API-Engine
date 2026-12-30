@@ -38,6 +38,8 @@ jobs:
         run: cargo test --manifest-path rust/Cargo.toml
       - name: Report BDS16 OSR128 coefficient quality candidates
         run: cargo test --manifest-path rust/Cargo.toml --test bds16_quality_candidate -- --nocapture
+      - name: Validate local real-audio benchmark runner syntax
+        run: node --check web/scripts/benchmark-real-audio.mjs
       - name: Ensure FFmpeg is available for audio fixtures
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1; then
