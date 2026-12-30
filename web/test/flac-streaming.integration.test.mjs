@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { FLACDecoder } from "@wasm-audio-decoders/flac";
@@ -9,6 +9,7 @@ import init, { WasmBdsStreamEncoder, WasmBdsBlockDecoder } from "../pkg/bds_core
 import { parseFlacMetadata, downmixFlacChannels } from "../src/flac.js";
 import { parseBdsHeader } from "../src/bds.js";
 import { patchBdsPrefix } from "../src/output.js";
+import { getAlbumArtDataUrl } from "../src/album-art.js";
 
 function runFfmpeg(args) {
   const result = spawnSync("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", ...args], {
@@ -18,12 +19,37 @@ function runFfmpeg(args) {
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error("ffmpeg fixture generation failed: " + result.stderr);
 }
+function addFlacCoverArt(sourceBytes) {
+  const parsed = parseFlacMetadata(sourceBytes);
+  const blocks = [];
+  let cursor = 4;
+  while (cursor < parsed.audioOffset) {
+    const size = (sourceBytes[cursor + 1] << 16) | (sourceBytes[cursor + 2] << 8) | sourceBytes[cursor + 3];
+    const block = sourceBytes.slice(cursor, cursor + 4 + size);
+    block[0] &= 0x7f;
+    blocks.push(block);
+    cursor += 4 + size;
+  }
+  if (cursor !== parsed.audioOffset || blocks.length === 0) throw new Error('Invalid FLAC metadata prefix.');
+  const image = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lXcAAAAASUVORK5CYII=', 'base64');
+  const mime = Buffer.from('image/png');
+  const description = Buffer.from('BDS test cover');
+  const u32 = (value) => { const b = Buffer.alloc(4); b.writeUInt32BE(value); return b; };
+  const picture = Buffer.concat([u32(3), u32(mime.length), mime, u32(description.length), description,
+    u32(1), u32(1), u32(8), u32(0), u32(image.length), image]);
+  const header = Buffer.from([0x80 | 6, (picture.length >>> 16) & 255, (picture.length >>> 8) & 255, picture.length & 255]);
+  const prefix = Buffer.concat([Buffer.from(sourceBytes.subarray(0, 4)), ...blocks.map((block) => Buffer.from(block)), header, picture]);
+  return new Uint8Array(Buffer.concat([prefix, Buffer.from(sourceBytes.subarray(parsed.audioOffset))]));
+}
+
 function generateFixtures(directory) {
   const native = join(directory, "stereo-native.flac");
   const ogg = join(directory, "stereo.oga");
   const surround = join(directory, "surround-5_1.flac");
+  const cover = join(directory, "stereo-cover.flac");
   const sine = "sine=frequency=997:sample_rate=48000:duration=0.12";
   runFfmpeg(["-f", "lavfi", "-i", sine, "-ac", "2", "-c:a", "flac", native]);
+  writeFileSync(cover, addFlacCoverArt(new Uint8Array(readFileSync(native))));
   runFfmpeg(["-f", "lavfi", "-i", sine, "-ac", "2", "-c:a", "flac", "-f", "ogg", ogg]);
   runFfmpeg([
     "-f", "lavfi", "-i", "anullsrc=channel_layout=5.1:sample_rate=192000:duration=0.08",
@@ -31,6 +57,7 @@ function generateFixtures(directory) {
   ]);
   return [
     { path: native, container: "FLAC", channels: 2, rate: 48_000, profile: "BDS4" },
+    { path: cover, container: "FLAC", channels: 2, rate: 48_000, profile: "BDS4", hasArtwork: true },
     { path: ogg, container: "Ogg FLAC", channels: 2, rate: 48_000, profile: "BDS4" },
     { path: surround, container: "FLAC", channels: 6, rate: 192_000, profile: "BDS8" },
   ];
@@ -52,6 +79,10 @@ async function convertFixtureToBds(fixture) {
   assert.equal(parsed.sourceContainer, fixture.container);
   assert.equal(parsed.streamInfo.channels, fixture.channels);
   assert.equal(parsed.streamInfo.sample_rate, fixture.rate);
+  if (fixture.hasArtwork) {
+    assert.equal(parsed.metadata.album_art.mime_type, "image/png");
+    assert.ok(getAlbumArtDataUrl(parsed.metadata)?.startsWith("data:image/png;base64,"));
+  }
 
   const decoder = new FLACDecoder();
   await decoder.ready;
@@ -156,6 +187,10 @@ async function convertFixtureToBds(fixture) {
   assert.equal(parsedBds.osr, osr);
   assert.equal(parsedBds.metadata.source.channels, fixture.channels);
   assert.equal(parsedBds.metadata.conversion.output_channels, 2);
+  if (fixture.hasArtwork) {
+    assert.equal(parsedBds.metadata.album_art.mime_type, "image/png");
+    assert.equal(getAlbumArtDataUrl(parsedBds.metadata), getAlbumArtDataUrl(parsed.metadata));
+  }
 
   // Decode the generated BDS in ordered 1 KiB payload slices and verify frame parity.
   const bdsDecoder = new WasmBdsBlockDecoder(
@@ -190,10 +225,11 @@ test("simulates native FLAC, Ogg FLAC and 5.1 FLAC through streaming decode → 
     for (const fixture of fixtures) {
       outcomes.push(await convertFixtureToBds(fixture));
     }
-    assert.equal(outcomes.length, 3);
+    assert.equal(outcomes.length, 4);
     assert.equal(outcomes[1].profile, "BDS4");
-    assert.equal(outcomes[2].profile, "BDS8");
-    assert.equal(outcomes[2].channels, 6);
+    assert.equal(outcomes[2].profile, "BDS4");
+    assert.equal(outcomes[3].profile, "BDS8");
+    assert.equal(outcomes[3].channels, 6);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
