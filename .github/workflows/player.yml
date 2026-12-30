@@ -53,6 +53,46 @@ jobs:
       - name: Run player and FLAC integration tests
         working-directory: web
         run: npm test
+      - name: Assemble offline local real-audio benchmark kit
+        run: |
+          set -euo pipefail
+          kit=release/BDS16-Real-Audio-Benchmark
+          mkdir -p "$kit/pkg" "$kit/scripts" "$kit/src" "$kit/node_modules"
+          cp web/pkg/bds_core.js web/pkg/bds_core_bg.wasm "$kit/pkg/"
+          cp web/scripts/benchmark-real-audio.mjs "$kit/scripts/"
+          cp web/src/flac.js web/src/output.js "$kit/src/"
+          cp -R web/node_modules/@wasm-audio-decoders "$kit/node_modules/"
+          printf '{"private":true,"type":"module"}\n' > "$kit/package.json"
+          cat > "$kit/README.txt" <<'EOF'
+BDS16 REAL-AUDIO BENCHMARK KIT
+
+Runs the exact Rust/WASM BDS16 encoder/decoder benchmark locally. Audio files remain on this computer and are not uploaded.
+
+Requirements: Node.js 20 or newer. No npm install, Rust, wasm-pack, or internet connection is required after this kit is extracted.
+
+Command Prompt / PowerShell:
+  node scripts/benchmark-real-audio.mjs results "C:\\Audio\\track1.flac" "C:\\Audio\\track2.flac"
+
+Accepted inputs: FLAC and PCM WAV. The output directory contains BDS16-real-audio-benchmark.json and encoded .bds files.
+
+Do not normalize the source files before testing. The runner uses BDS16 OSR128 and preserves the source signal level.
+EOF
+          cat > "$kit/Run-Benchmark.bat" <<'EOF'
+@echo off
+cd /d "%~dp0"
+where node >nul 2>nul || (echo Node.js 20+ is required. & pause & exit /b 1)
+if "%~1"=="" (echo Usage: Run-Benchmark.bat results "C:\\Audio\\track.flac" [more files] & pause & exit /b 1)
+node scripts\benchmark-real-audio.mjs %*
+if errorlevel 1 pause
+EOF
+          (cd release && zip -qr BDS16-Real-Audio-Benchmark.zip BDS16-Real-Audio-Benchmark)
+      - name: Upload offline local real-audio benchmark kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDS16-Real-Audio-Benchmark-Kit
+          path: release/BDS16-Real-Audio-Benchmark.zip
+          if-no-files-found: error
+          retention-days: 30
       - name: Generate deterministic PCM WAV fixtures
         working-directory: web
         run: node scripts/generate-benchmark-fixtures.mjs /tmp/bds16-benchmark-fixture
