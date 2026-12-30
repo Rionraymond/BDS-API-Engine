@@ -1,5 +1,6 @@
 import "./player.css";
 import { BdsRealtimePlayer } from "./realtime-player.js";
+import { getAlbumArtDataUrl } from "./album-art.js";
 import {
   createShuffleOrder,
   nextSequentialIndex,
@@ -71,26 +72,24 @@ function metadataFor(info, file) {
 }
 
 function setArtwork(metadata) {
-  const artwork = metadata?.album_art;
-  const mime = typeof artwork?.mime_type === "string" ? artwork.mime_type.toLowerCase() : "";
-  const encoded = typeof artwork?.data_base64 === "string" ? artwork.data_base64 : "";
-  const supportedMime = /^image\/(?:jpeg|png|webp|gif|avif)$/.test(mime);
-  const validBase64 = encoded.length > 0 && encoded.length <= 16 * 1024 * 1024
-    && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded);
-  if (!supportedMime || !validBase64) {
+  const source = getAlbumArtDataUrl(metadata);
+  if (!source) {
     albumArtElement.hidden = true;
     albumArtElement.removeAttribute("src");
     artworkFallbackElement.hidden = false;
     return;
   }
-  albumArtElement.onload = () => { albumArtElement.hidden = false; artworkFallbackElement.hidden = true; };
+  albumArtElement.onload = () => {
+    albumArtElement.hidden = false;
+    artworkFallbackElement.hidden = true;
+  };
   albumArtElement.onerror = () => {
     albumArtElement.hidden = true;
     albumArtElement.removeAttribute("src");
     artworkFallbackElement.hidden = false;
   };
   albumArtElement.hidden = true;
-  albumArtElement.src = `data:${mime};base64,${encoded}`;
+  albumArtElement.src = source;
 }
 
 function syncShuffleOrder(startIndex = currentIndex) {
