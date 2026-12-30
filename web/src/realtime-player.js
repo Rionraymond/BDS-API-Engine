@@ -76,8 +76,9 @@ export class BdsRealtimePlayer {
         && typeof AudioContext !== "undefined"
         && ((typeof AudioWorkletNode !== "undefined")
           || typeof AudioContext.prototype.createScriptProcessor === "function");
+      const profileLabel = this.info.osr === 32 ? 4 : this.info.osr === 64 ? 8 : 16;
       this.onStatus(this.supported
-        ? `Ready for direct playback · ${this.info.sampleRate.toLocaleString()} Hz · BDS${this.info.osr === 32 ? 4 : 8}`
+        ? `Ready for direct playback · ${this.info.sampleRate.toLocaleString()} Hz · BDS${profileLabel}`
         : `Direct playback requires a browser audio queue and a sample rate from 8–192 kHz. Use Preview for this file.`);
     } catch (error) {
       if (selection !== this.fileSelectionGeneration || this.file !== file) return null;
