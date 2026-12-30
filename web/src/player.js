@@ -318,6 +318,7 @@ async function clearQueue() {
   switching = false;
   titleElement.textContent = "Choose a BDS track";
   artistElement.textContent = "Your audio, decoded in real time.";
+  setArtwork(null);
   codecElement.textContent = "BDS1";
   rateElement.textContent = "— kHz";
   depthElement.textContent = "— bit";
