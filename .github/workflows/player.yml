@@ -102,18 +102,18 @@ jobs:
         run: |
           set -euo pipefail
           node release/BDS16-Real-Audio-Benchmark/scripts/benchmark-real-audio.mjs /tmp/bds16-kit-smoke /tmp/bds16-benchmark-fixture/stereo-tone-48k.wav
-      - name: Run BDS16 multi-signal, full-band, DC and stability benchmark suite
+      - name: Run BDS16 multi-signal, coherent-tone, full-band, DC and stability benchmark suite
         working-directory: web
         run: |
           set -euo pipefail
           fixture=/tmp/bds16-benchmark-fixture
           results=/tmp/bds16-benchmark-results
           mkdir -p "$results"
-          node scripts/benchmark-real-audio.mjs "$results" "$fixture/stereo-tone-48k.wav" "$fixture/pink-noise-mono-44k.wav" "$fixture/hot-multitone-96k.wav" "$fixture/near-nyquist-multitone-44k.wav" "$fixture/high-level-near-nyquist-44k.wav" "$fixture/digital-silence-192k.wav" "$fixture/transient-stereo-48k.wav"
+          node scripts/benchmark-real-audio.mjs "$results" "$fixture/stereo-tone-48k.wav" "$fixture/pink-noise-mono-44k.wav" "$fixture/hot-multitone-96k.wav" "$fixture/near-nyquist-multitone-44k.wav" "$fixture/high-level-near-nyquist-44k.wav" "$fixture/digital-silence-192k.wav" "$fixture/transient-stereo-48k.wav" "$fixture"/coherent-tone-*.wav
           node --input-type=module -e '
             import fs from "node:fs";
             const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
-            if (report.results.length !== 7) throw new Error("Expected seven benchmark cases");
+            if (report.results.length !== 34) throw new Error("Expected 34 benchmark cases (7 general + 27 coherent tones)");
             for (const result of report.results) {
               if (result.frames_in !== result.frames_source_decoded || result.round_trip.frames !== result.frames_in) {
                 throw new Error("Frame accounting mismatch: " + result.file);
@@ -165,6 +165,34 @@ jobs:
                 "transfer bands:", result.round_trip.frequency_response.bands.map(b => b.combined_gain_db),
                 "uncorrelated noise/source:", result.round_trip.frequency_response.bands.map(b => b.combined_noise_to_source_db));
             }
+            const coherent = report.results.filter(result => result.file.startsWith("coherent-tone-bin-"));
+            if (coherent.length !== 27) throw new Error("Expected 27 coherent single-tone measurements");
+            const nearNyquistWarnings = [];
+            for (const result of coherent) {
+              const match = result.file.match(/^coherent-tone-bin-(\\d+)-amp-(\\d+)\\.wav$/);
+              const response = result.round_trip.coherent_tone_response;
+              if (!match || !response || response.bin !== Number(match[1]) ||
+                  !Number.isFinite(response.gain_db) || !Number.isFinite(response.phase_degrees)) {
+                throw new Error("Missing or invalid coherent-tone response: " + result.file);
+              }
+              const fractionOfNyquist = response.bin / 4096;
+              if (fractionOfNyquist <= 0.90 && Math.abs(response.gain_db) > 0.5) {
+                throw new Error("Coherent passband gain outside +/-0.5 dB: " + result.file +
+                  " " + response.gain_db + " dB");
+              }
+              if (Math.abs(response.gain_db) > 0.5 || result.round_trip.decoded_peak > 1) {
+                nearNyquistWarnings.push({file: result.file, gain_db: response.gain_db,
+                  decoded_peak: result.round_trip.decoded_peak,
+                  over_full_scale_samples: result.round_trip.decoded_over_full_scale_samples,
+                  peak_state: result.encoder_stats.left.peak_state_1});
+              }
+              console.log("COHERENT", result.file, "frequency:", response.frequency_hz.toFixed(2),
+                "Hz gain:", response.gain_db.toFixed(4), "dB phase:",
+                response.phase_degrees.toFixed(4), "deg decoded peak:",
+                result.round_trip.decoded_peak.toFixed(6), "samples >1:",
+                result.round_trip.decoded_over_full_scale_samples);
+            }
+            console.log("NEAR-NYQUIST QUALIFICATION WARNINGS:", JSON.stringify(nearNyquistWarnings));
           ' "$results/BDS16-real-audio-benchmark.json"
       - name: Upload BDS16 benchmark reports
         if: always()

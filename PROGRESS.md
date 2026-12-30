@@ -63,3 +63,20 @@ Active branch: feature/bds16-osr128
 - Full CI run `52774457073` passed with the release-mode coefficient screen, FFmpeg integration, cover-art round-trip, offline benchmark kit, seven-signal benchmark and Windows packaging.
 - A polyphase interpolation SIMD-accumulator experiment was measured against the previous ordered accumulator: the one-second smoke benchmark changed from 4.25 s to 4.22 s with identical SNR, so there was no meaningful throughput gain. The experiment was reverted in commit `d88bcce1211acc7cd2a737f95257187365c3dcb9` to preserve ordered accumulation semantics. Final revalidation passed: Actions run `52775018742` completed with all steps green. Final artifacts: Windows package `18250188554`, offline benchmark kit `18251780752`, synthetic quality report `18250258530`. Subsequent branch commits update documentation only.
 - The quality-candidate CI screen now runs in Cargo release mode, matching the optimized production path and reducing test runtime.
+
+
+## Coherent frequency-response and Candidate B/D comparison — 2026-12-31
+
+- Added a reproducible 27-case coherent-tone matrix at 44.1 kHz: nine exact FFT-bin frequencies (bins 64, 512, 1024, 2048, 3072, 3500, 3900, 4000, 4090), each at amplitudes 0.30, 0.85 and 0.98. Every fixture is exactly 8192 frames, and the benchmark measures complex sinusoidal amplitude/phase directly rather than inferring tone gain from Welch band totals.
+- The offline benchmark runner now reports direct coherent-tone gain/phase and counts decoded samples above |1.0|, alongside decoded peak overshoot. CI checks the coherent passband through 0.90 Nyquist to remain within +/-0.5 dB, and explicitly logs near-Nyquist qualification warnings rather than hiding them.
+- Compared Candidate B (feedback 0.25/0.75; artifact from run 52775018742) and Candidate D (feedback 0/1; artifact from run 52776097767) using the same 27 coherent fixtures and identical benchmark code:
+  - At bin 1024 / amplitude 0.85, D SNR 62.50 dB vs B 49.53 dB.
+  - At bin 2048 / amplitude 0.85, D 56.88 dB vs B 51.10 dB.
+  - At bin 3072 / amplitude 0.85, D 49.24 dB vs B 46.38 dB.
+  - At bin 3900 / amplitude 0.85, D 11.77 dB vs B 11.78 dB; measured coherent gain is about +1.96 dB for both.
+  - At bin 4000 / amplitude 0.85, D 4.66 dB vs B 4.62 dB; coherent gain is about +3.91 dB for both. Peak internal state is lower for D (16.439 vs 18.051).
+  - At bin 4090 / amplitude 0.85, D 3.63 dB vs B 3.60 dB; coherent gain is about +4.17 dB for both. Peak internal state is lower for D (17.882 vs 20.150).
+  - At bin 4090 / amplitude 0.98, D peak state is 26.711 vs B 30.248, both below the hard bound 32 but above the preferred 16 qualification target.
+- Finding: Candidate D is clearly better than B through most of the lower/middle passband in these deterministic coherent tests and has lower high-level near-Nyquist state peaks. However, both candidates show a real, directly measured near-Nyquist gain rise (roughly +2 to +6 dB depending on bin/level), with decoded peaks above full scale in several stress cases. This is not merely a Welch-estimator artifact.
+- The FIR design's own linear response checks are flat through the tested passband, so the remaining near-Nyquist gain/overshoot is associated with the nonlinear modulator/reconstruction round trip and needs further root-cause work. Do not clamp decoded samples or silently apply normalization; either would conceal the defect or alter source level.
+- Candidate D remains provisional, not qualified. The PR remains draft and must not be merged until near-Nyquist gain/overshoot is resolved or a documented, evidence-based acceptance envelope is agreed.

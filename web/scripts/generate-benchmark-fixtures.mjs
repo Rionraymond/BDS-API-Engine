@@ -86,3 +86,13 @@ makeWave("transient-stereo-48k.wav", 48_000, 2, 3, (frame, channel, rate) => {
   const polarity = channel === 0 ? 1 : -1;
   return positive ? 0.7 * polarity : negative ? -0.7 * polarity : 0;
 });
+
+// Exact 8192-frame coherent tones for direct gain/phase measurement.
+const coherentBins = [64, 512, 1024, 2048, 3072, 3500, 3900, 4000, 4090];
+for (const bin of coherentBins) {
+  for (const amplitude of [0.30, 0.85, 0.98]) {
+    const filename = `coherent-tone-bin-${bin}-amp-${Math.round(amplitude * 100)}.wav`;
+    makeWave(filename, 44_100, 2, 8192 / 44_100, (frame) =>
+      amplitude * Math.sin(2 * Math.PI * bin * frame / 8192));
+  }
+}

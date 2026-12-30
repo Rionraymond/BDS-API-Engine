@@ -211,12 +211,17 @@ function decodeWaveBlock(input, format, startFrame, frameCount) {
   return { left, right };
 }
 
-function createQualityAccumulator(sourceBlocks, sampleRate) {
+function createQualityAccumulator(sourceBlocks, sampleRate, coherentToneBin = null) {
   let blockIndex = 0, offset = 0, frames = 0;
   let signal = 0, error = 0, peakError = 0, decodedPeak = 0;
+  let decodedOverFullScaleSamples = 0;
   let sourceSumLeft = 0, sourceSumRight = 0;
   let decodedSumLeft = 0, decodedSumRight = 0;
 
+  const coherentTone = Number.isInteger(coherentToneBin) ? {
+    bin: coherentToneBin, sourceReal: 0, sourceImag: 0,
+    decodedReal: 0, decodedImag: 0,
+  } : null;
   const alignment = {
     sourceLeft: new Float64Array(ALIGNMENT_FRAMES),
     sourceRight: new Float64Array(ALIGNMENT_FRAMES),
@@ -252,6 +257,16 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
       error += errorLeft * errorLeft + errorRight * errorRight;
       peakError = Math.max(peakError, Math.abs(errorLeft), Math.abs(errorRight));
       decodedPeak = Math.max(decodedPeak, Math.abs(decodedLeft), Math.abs(decodedRight));
+      if (Math.abs(decodedLeft) > 1) decodedOverFullScaleSamples += 1;
+      if (Math.abs(decodedRight) > 1) decodedOverFullScaleSamples += 1;
+      if (coherentTone) {
+        const angle = 2 * Math.PI * coherentTone.bin * frames / FFT_SIZE;
+        const cosine = Math.cos(angle), sine = Math.sin(angle);
+        coherentTone.sourceReal += sourceLeft * cosine;
+        coherentTone.sourceImag += sourceLeft * sine;
+        coherentTone.decodedReal += decodedLeft * cosine;
+        coherentTone.decodedImag += decodedLeft * sine;
+      }
       sourceSumLeft += sourceLeft;
       sourceSumRight += sourceRight;
       decodedSumLeft += decodedLeft;
@@ -313,6 +328,22 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
     const zeroLag = alignmentScores.find(item => item.lag_frames === 0) || null;
     const bestLag = alignmentScores.filter(item => item.snr_db !== null)
       .sort((a, b) => b.snr_db - a.snr_db)[0] || null;
+    const coherentToneResponse = coherentTone && frames === FFT_SIZE ? (() => {
+      const sourceAmplitude = 2 * Math.hypot(coherentTone.sourceReal, coherentTone.sourceImag) / frames;
+      const decodedAmplitude = 2 * Math.hypot(coherentTone.decodedReal, coherentTone.decodedImag) / frames;
+      const sourcePhase = Math.atan2(coherentTone.sourceImag, coherentTone.sourceReal);
+      const decodedPhase = Math.atan2(coherentTone.decodedImag, coherentTone.decodedReal);
+      const phaseRadians = Math.atan2(Math.sin(decodedPhase - sourcePhase), Math.cos(decodedPhase - sourcePhase));
+      return {
+        bin: coherentTone.bin,
+        frequency_hz: coherentTone.bin * sampleRate / FFT_SIZE,
+        source_amplitude: sourceAmplitude,
+        decoded_amplitude: decodedAmplitude,
+        gain_db: sourceAmplitude > 0 && decodedAmplitude > 0 ? 20 * Math.log10(decodedAmplitude / sourceAmplitude) : null,
+        phase_degrees: phaseRadians * 180 / Math.PI,
+        method: "single-bin complex sinusoidal projection over exactly 8192 coherent frames",
+      };
+    })() : null;
     const frequencyBands = SPECTRUM_BANDS.map((band, index) => {
       const left = summarizeBand(spectral.sourceLeftBands[index]);
       const right = summarizeBand(spectral.sourceRightBands[index]);
@@ -357,6 +388,9 @@ function createQualityAccumulator(sourceBlocks, sampleRate) {
       error_rms: Math.sqrt(error / (frames * 2)),
       error_peak: peakError,
       decoded_peak: decodedPeak,
+      decoded_over_full_scale_samples: decodedOverFullScaleSamples,
+      decoded_over_full_scale_peak: Math.max(0, decodedPeak - 1),
+      coherent_tone_response: coherentToneResponse,
       dc_offset: {
         source_left_ppm: dcSourceLeft * 1e6,
         source_right_ppm: dcSourceRight * 1e6,
@@ -491,7 +525,9 @@ async function benchmark(path) {
         throw new Error("Truncated BDS1 metadata.");
       }
       bdsDecoder = new WasmBdsBlockDecoder(new Uint8Array(header), new Uint8Array(metadata));
-      const quality = createQualityAccumulator(sourceBlocks, rate);
+      const coherentMatch = basename(path).match(/^coherent-tone-bin-(\d+)-amp-(\d+)\.wav$/i);
+      const coherentToneBin = coherentMatch ? Number(coherentMatch[1]) : null;
+      const quality = createQualityAccumulator(sourceBlocks, rate, coherentToneBin);
       const fileSize = (await import("node:fs")).statSync(outputPath).size;
       const payloadStart = 44 + metadataSize;
       const chunk = Buffer.alloc(64 * 1024);
