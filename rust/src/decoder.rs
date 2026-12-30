@@ -314,8 +314,9 @@ fn decoder_filter_design(
     osr: usize, sample_rate: u32, metadata: &Value,
 ) -> Result<crate::dsp::FirDesign, DecoderError> {
     if let Some(filter) = metadata.get("interpolator_filter") {
+        let revision = filter.get("revision").and_then(Value::as_u64);
         if filter.get("design").and_then(Value::as_str) != Some("kaiser-windowed-sinc")
-            || filter.get("revision").and_then(Value::as_u64) != Some(2) {
+            || (revision != Some(2) && revision != Some(3)) {
             return Err(DecoderError::FilterMetadataMismatch);
         }
         let cutoff = filter.get("source_cutoff_hz").and_then(Value::as_f64)
@@ -324,6 +325,20 @@ fn decoder_filter_design(
             .ok_or(DecoderError::FilterMetadataMismatch)?;
         let attenuation = filter.get("attenuation_target_db").and_then(Value::as_f64)
             .ok_or(DecoderError::FilterMetadataMismatch)?;
+        if revision == Some(3) {
+            let nyquist = sample_rate as f64 / 2.0;
+            let stored_nyquist = filter.get("source_nyquist_hz").and_then(Value::as_f64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            let stopband = filter.get("stopband_edge_hz").and_then(Value::as_f64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            if filter.get("passband_policy").and_then(Value::as_str)
+                    != Some("full_source_nyquist")
+                || (stored_nyquist - nyquist).abs() > 1e-9
+                || (cutoff - nyquist).abs() > 1e-9
+                || (stopband - (cutoff + transition)).abs() > 1e-9 {
+                return Err(DecoderError::FilterMetadataMismatch);
+            }
+        }
         let design = design_interpolator_for_rate(
             osr, sample_rate, Some(cutoff), Some(transition), attenuation,
         )?;
@@ -519,7 +534,8 @@ mod tests {
                 assert_eq!(whole.right, right);
                 assert_eq!(whole.frame_count, frames as u64);
                 assert_eq!(whole.metadata["interpolator_filter"]["design"], "kaiser-windowed-sinc");
-                assert_eq!(whole.metadata["interpolator_filter"]["revision"], 2);
+                assert_eq!(whole.metadata["interpolator_filter"]["revision"], 3);
+                assert_eq!(whole.metadata["interpolator_filter"]["passband_policy"], "full_source_nyquist");
             }
         }
     }
