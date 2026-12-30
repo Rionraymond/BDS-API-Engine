@@ -7,7 +7,7 @@ import { patchBdsPrefix } from "../src/output.js";
 
 const args = process.argv.slice(2);
 const outputDir = resolve(args[0] || "./bds-real-audio-results");
-const inputPaths = args.slice(1).map(resolve);
+const inputPaths = args.slice(1).map((path) => resolve(path));
 if (!inputPaths.length) throw new Error("Usage: node scripts/benchmark-real-audio.mjs <output-dir> <file1.flac> [file2.flac ...]");
 mkdirSync(outputDir, { recursive: true });
 await init(new Uint8Array(readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url))));
