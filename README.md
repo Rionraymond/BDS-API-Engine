@@ -5,7 +5,7 @@ Unified local browser application and Rust/WASM engine for BDS1 v1. The migrated
 ## Current integrated conversion paths
 - WAV integer PCM stereo (16/24-bit) → BDS4/BDS8/BDS16.
 - DSF stereo DSD64/128/256/512 → mapped PCM → BDS8/BDS16 (automatic profile mapping; manual BDS4/BDS8/BDS16 selection is subject to rate restrictions).
-- Native FLAC and Ogg FLAC (mono/stereo/up to 8 source channels) → streaming WASM FLAC decoder → stereo PCM mix → BDS4/BDS8/BDS16; imports repeated Vorbis comments and embedded picture metadata where it fits.
+- Native FLAC and Ogg FLAC (mono/stereo/up to 8 source channels) → streaming WASM FLAC decoder → stereo PCM mix → BDS4/BDS8/BDS16; imports repeated Vorbis comments and embedded picture metadata where it fits. The FLAC path corrects only decoder rounding overshoot at signed PCM full scale; it does not normalize valid samples.
 - BDS1 v1 → PCM WAV.
 
 BDS profile policy: automatic selection uses BDS4 below 192 kHz, BDS8 from 192 kHz to below 384 kHz, and BDS16 from 384 kHz. BDS16 is experimental and uses provisional OSR128 modulator coefficients; passing deterministic stress tests does not establish audio fidelity. BDS1 v1 remains stereo and its 44-byte header/Radix-3 payload layout is unchanged.
@@ -25,6 +25,8 @@ A standalone browser-based player for BDS1 v1 `.bds` files. This repository sepa
 - Ten-second playback buffer target and two-second startup prebuffer.
 - AudioWorklet output with a ScriptProcessor compatibility fallback.
 - Volume applied after decoding; BDS payload bytes are not modified.
+- Displays embedded FLAC cover art carried in BDS1 metadata during playback, with a fallback graphic when artwork is missing or unsupported.
+- OSR128 playback status is labelled BDS16.
 
 ## Build
 Requirements: Node.js 20+, Rust stable, the `wasm32-unknown-unknown` target, and `wasm-pack`.
