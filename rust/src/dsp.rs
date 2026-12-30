@@ -644,6 +644,13 @@ mod tests {
     }
 
     #[test]
+    fn bds16_channel_encoder_uses_osr128() {
+        let encoder = ChannelEncoder::new(Profile::Bds16, 48_000, None, None).unwrap();
+        assert_eq!(encoder.design.osr, 128);
+        assert_eq!(encoder.design.input_sample_rate, 48_000);
+    }
+
+    #[test]
     fn filter_design_matches_profile_bandwidth_policy() {
         let d = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
         assert!((d.source_cutoff_hz - 20_000.0).abs() < 1e-9);
@@ -853,7 +860,7 @@ mod tests {
 
     #[test]
     fn interpolation_delay_advance_is_integer_and_fully_drainable() {
-        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000), (Profile::Bds16, 48_000)] {
             let encoder = StereoEncoder::new(profile, rate, None, None).unwrap();
             let delay = encoder.interpolation_delay_input_samples();
             let advance = encoder.interpolation_drop_frames();
