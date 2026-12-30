@@ -529,6 +529,7 @@ mod tests {
         for (profile, rate, osr) in [
             (Profile::Bds4, 44_100, 32usize),
             (Profile::Bds8, 48_000, 64usize),
+            (Profile::Bds16, 48_000, 128usize),
         ] {
             let (bytes, pcm_left, pcm_right) = encoded(profile, rate, 257);
             let parsed = crate::parse_bds(&bytes).unwrap();
