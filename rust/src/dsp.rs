@@ -231,7 +231,7 @@ impl PolyphaseInterpolator {
             self.history[self.write_index + self.history_len] = sample;
             let history = &self.history[self.write_index..self.write_index + self.history_len];
             for phase in &self.phase_taps {
-                output.push(crate::simd::dot_product_ordered(
+                output.push(crate::simd::dot_product(
                     phase,
                     &history[..phase.len()],
                 ));
