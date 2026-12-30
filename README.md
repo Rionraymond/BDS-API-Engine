@@ -38,7 +38,7 @@ npm run dev
 Open `/player.html`. For production, run `npm run build:web`.
 
 ## Validation status
-Latest CI run `52742626661` passed: 102 Rust tests, 57 browser/Node tests, WASM preparation/build, Vite production build, and Windows ZIP packaging. The packaged ZIP was extracted and its expected files inspected. Real Windows playback on user hardware, long-duration device stress, cross-browser compatibility, and objective audio-fidelity qualification remain outstanding. Because CRC32 is finalized after the final payload block, corrupted data late in a file may already have reached playback before the final integrity result is known. It is not advertised as bit-perfect device output.
+Latest CI run `52745277487` passed for commit `31654e7487e6ef70acd56b4d6df1f22c9e3956cc`, including Rust tests, player/FLAC integration tests, production build, and Windows ZIP packaging. The regression fix adds OSR128 to both playback-integrity geometry validators; the Windows artifact was downloaded, its nested ZIP extracted, and expected launcher, server, player/converter pages, JS/CSS bundles, encoder worker and WASM module inspected. See `docs/BDS16-OSR128-TEST-REPORT.md` for the earlier detailed BDS16 test counts and the latest geometry regression record. Real Windows playback on user hardware, long-duration device stress, cross-browser compatibility, and objective audio-fidelity qualification remain outstanding. BDS16 coefficients are provisional; the app is not advertised as bit-perfect device output.
 
 ## Local Windows package
 The CI workflow assembles a portable Windows ZIP with a loopback-only PowerShell static server. It serves the Vite production build from `127.0.0.1:5173`; no hosting or Node.js installation is needed on the target Windows machine.
