@@ -57,11 +57,13 @@ jobs:
         run: |
           set -euo pipefail
           kit=release/BDS16-Real-Audio-Benchmark
-          mkdir -p "$kit/pkg" "$kit/scripts" "$kit/src" "$kit/node_modules"
+          mkdir -p "$kit/pkg" "$kit/scripts" "$kit/src" "$kit/node_modules/@wasm-audio-decoders" "$kit/node_modules/@eshaz"
           cp web/pkg/bds_core.js web/pkg/bds_core_bg.wasm "$kit/pkg/"
           cp web/scripts/benchmark-real-audio.mjs "$kit/scripts/"
           cp web/src/flac.js web/src/output.js "$kit/src/"
-          cp -R web/node_modules/@wasm-audio-decoders "$kit/node_modules/"
+          cp -R web/node_modules/@wasm-audio-decoders/. "$kit/node_modules/@wasm-audio-decoders/"
+          cp -R web/node_modules/@eshaz/. "$kit/node_modules/@eshaz/"
+          cp -R web/node_modules/codec-parser web/node_modules/simple-yenc "$kit/node_modules/"
           printf '{"private":true,"type":"module"}\n' > "$kit/package.json"
           cat > "$kit/README.txt" <<'EOF'
           BDS16 REAL-AUDIO BENCHMARK KIT
@@ -96,6 +98,10 @@ jobs:
       - name: Generate deterministic PCM WAV fixtures
         working-directory: web
         run: node scripts/generate-benchmark-fixtures.mjs /tmp/bds16-benchmark-fixture
+      - name: Smoke test offline benchmark kit
+        run: |
+          set -euo pipefail
+          node release/BDS16-Real-Audio-Benchmark/scripts/benchmark-real-audio.mjs /tmp/bds16-kit-smoke /tmp/bds16-benchmark-fixture/stereo-tone-48k.wav
       - name: Run BDS16 multi-signal, full-band, DC and stability benchmark suite
         working-directory: web
         run: |
