@@ -348,7 +348,7 @@ async function encodeWav({ file, requestedProfile, outputHandle }) {
 }
 
 
-async function encodeFlac({ file, outputHandle }) {
+async function encodeFlac({ file, outputHandle, requestedProfile = "auto" }) {
   cancelRequested = false;
   let encoder = null;
   let decoder = null;
@@ -479,7 +479,15 @@ async function encodeFlac({ file, outputHandle }) {
     }
 
     const outputBitDepth = parsed.streamInfo.bit_depth <= 16 ? 16 : 24;
-    const profile = sampleRateFromStreamInfo < 192_000 ? "BDS4" : "BDS8";
+    const profile = requestedProfile === "auto"
+      ? (sampleRateFromStreamInfo < 192_000 ? "BDS4" : "BDS8")
+      : requestedProfile;
+    if (profile !== "BDS4" && profile !== "BDS8") {
+      throw new Error("Select a valid BDS4 or BDS8 encoding profile.");
+    }
+    if (profile === "BDS4" && sampleRateFromStreamInfo >= 192_000) {
+      throw new Error("BDS4 / OSR32 is not valid at 192 kHz or above; select BDS8 / OSR64.");
+    }
     const osr = profile === "BDS4" ? 32 : 64;
     const metadata = {
       ...parsed.metadata,
