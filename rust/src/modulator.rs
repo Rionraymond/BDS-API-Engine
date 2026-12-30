@@ -20,10 +20,15 @@ pub const BDS8_EF2_REFERENCE: ModulatorConfig = ModulatorConfig {
 };
 
 
-/// Provisional OSR128 candidate; coefficients require dedicated qualification.
+/// Experimental OSR128 candidate B.
+///
+/// Selected over candidate A because the tested 0.85-amplitude near-Nyquist
+/// cases stayed below the state limit during long-run DSP screening. This
+/// improves numeric headroom; it does not qualify audio fidelity. Near-Nyquist
+/// round-trip SNR remains a known blocker and must be measured separately.
 pub const BDS16_EF2_EXPERIMENTAL: ModulatorConfig = ModulatorConfig {
-    name: "BDS16-EF2-EXPERIMENTAL-A", osr: 128,
-    feedback_1: 1.875, feedback_2: -0.875, state_limit: 16.0,
+    name: "BDS16-EF2-EXPERIMENTAL-B", osr: 128,
+    feedback_1: 0.25, feedback_2: 0.75, state_limit: 16.0,
 };
 
 
