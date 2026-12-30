@@ -47,7 +47,7 @@ function validateIntegrityGeometry(file, bds) {
       || !bds || !Number.isSafeInteger(bds.payloadOffset) || bds.payloadOffset < 0
       || !Number.isSafeInteger(bds.payloadSize) || bds.payloadSize < 1
       || !Number.isSafeInteger(bds.frameCount) || bds.frameCount < 1
-      || bds.channels !== 2 || ![32, 64].includes(bds.osr)
+      || bds.channels !== 2 || ![32, 64, 128].includes(bds.osr)
       || !Number.isInteger(bds.payloadCrc32) || bds.payloadCrc32 < 0
       || bds.payloadCrc32 > 0xffffffff
       || !Number.isSafeInteger(bds.payloadOffset + bds.payloadSize)
