@@ -7,7 +7,7 @@
 
 use crate::modulator::{
     ModulatorConfig, ModulatorError, ModulatorStats, TernaryModulator,
-    BDS4_EF2_REFERENCE, BDS8_EF2_REFERENCE,
+    BDS4_EF2_REFERENCE, BDS8_EF2_REFERENCE, BDS16_EF2_EXPERIMENTAL,
 };
 use crate::Profile;
 
@@ -151,7 +151,7 @@ pub fn design_interpolator_for_rate(
     attenuation_db: f64,
 ) -> Result<FirDesign, DspError> {
     if input_sample_rate == 0 { return Err(DspError::InvalidRate); }
-    if !matches!(osr, 32 | 64) { return Err(DspError::InvalidProfileRate); }
+    if !matches!(osr, 32 | 64 | 128) { return Err(DspError::InvalidProfileRate); }
     let nyquist = input_sample_rate as f64 / 2.0;
     let (cutoff, transition) = if let Some(cutoff) = source_cutoff_hz {
         let available = nyquist - cutoff;
@@ -336,7 +336,7 @@ impl ChannelEncoder {
         let interpolator = PolyphaseInterpolator::new(&design.taps, osr)?;
         let config: ModulatorConfig = match profile {
             Profile::Bds4 => BDS4_EF2_REFERENCE,
-            Profile::Bds8 => BDS8_EF2_REFERENCE,\n            Profile::Bds16 => crate::modulator::BDS16_EF2_EXPERIMENTAL,
+            Profile::Bds8 => BDS8_EF2_REFERENCE,\n            Profile::Bds16 => BDS16_EF2_EXPERIMENTAL,
         };
         let modulator = TernaryModulator::new(config)?;
         Ok(Self { interpolator, modulator, design })
