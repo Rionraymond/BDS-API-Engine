@@ -96,6 +96,7 @@ fn render_44k_high_band_candidate(
 #[ignore = "slow 44.1 kHz / 97.5% Nyquist coefficient screen; executed in dedicated CI step"]
 fn bds16_44k_high_level_near_nyquist_feedback_grid_is_reported() {
     let candidates = [
+        // Second-order candidates with unity DC-noise zero.
         ("sum1-0.00", 0.00, 1.00),
         ("sum1-0.05", 0.05, 0.95),
         ("sum1-0.10", 0.10, 0.90),
@@ -107,6 +108,16 @@ fn bds16_44k_high_level_near_nyquist_feedback_grid_is_reported() {
         ("sum1-0.40", 0.40, 0.60),
         ("sum1-0.50", 0.50, 0.50),
         ("sum1-0.60", 0.60, 0.40),
+        // Lower-loop-gain first-order and second-order alternatives.
+        ("first-0.50", 0.50, 0.00),
+        ("first-0.60", 0.60, 0.00),
+        ("first-0.70", 0.70, 0.00),
+        ("first-0.80", 0.80, 0.00),
+        ("first-0.90", 0.90, 0.00),
+        ("second-sum0.90-a0.10", 0.10, 0.80),
+        ("second-sum0.90-a0.20", 0.20, 0.70),
+        ("second-sum0.95-a0.10", 0.10, 0.85),
+        ("second-sum0.95-a0.20", 0.20, 0.75),
     ];
     let mut stable = 0usize;
     for (name, a1, a2) in candidates {
