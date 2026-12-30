@@ -699,6 +699,22 @@ mod tests {
     }
 
     #[test]
+    fn bds16_accepts_the_full_pcm_rate_range_through_dsd512_mapping() {
+        // Standard PCM rates plus the full DSF-derived PCM range (up to 1.536 MHz).
+        let rates = [
+            44_100, 48_000, 88_200, 96_000, 176_400, 192_000,
+            352_800, 384_000, 705_600, 768_000, 1_411_200, 1_536_000,
+        ];
+        for rate in rates {
+            let encoder = ChannelEncoder::new(Profile::Bds16, rate, None, None)
+                .unwrap_or_else(|error| panic!("BDS16 rejected {rate} Hz: {error}"));
+            assert_eq!(encoder.design.osr, 128, "rate={rate}");
+            assert_eq!(encoder.design.input_sample_rate, rate, "rate={rate}");
+            assert!(encoder.design.taps.iter().all(|tap| tap.is_finite()), "rate={rate}");
+        }
+    }
+
+    #[test]
     fn bds4_accepts_low_rate_pcm_and_rejects_rates_at_192khz() {
         assert!(ChannelEncoder::new(Profile::Bds4, 32_000, None, None).is_ok());
         assert!(ChannelEncoder::new(Profile::Bds4, 176_400, None, None).is_ok());
