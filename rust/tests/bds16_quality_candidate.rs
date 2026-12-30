@@ -189,6 +189,7 @@ fn bds16_osr128_quality_candidate_screen_is_reproducible() {
     // Memoryless is included only as a stability/noise baseline.
     let candidates = [
         ("memoryless", 0.0, 0.0),
+        ("BDS16-EF2-D", 0.0, 1.0),
         ("BDS16-EF1-C", 0.8, 0.0),
         ("first-0.5", 0.5, 0.0),
         ("sum1-0.25", 0.25, 0.75),
