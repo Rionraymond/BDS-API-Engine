@@ -42,6 +42,7 @@ let shuffleOrder = [];
 let shuffleCursor = 0;
 let repeatMode = "off";
 let searchTerm = "";
+let artworkGeneration = 0;
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
@@ -72,6 +73,7 @@ function metadataFor(info, file) {
 }
 
 function setArtwork(metadata) {
+  const generation = ++artworkGeneration;
   const source = getAlbumArtDataUrl(metadata);
   if (!source) {
     albumArtElement.hidden = true;
@@ -80,10 +82,12 @@ function setArtwork(metadata) {
     return;
   }
   albumArtElement.onload = () => {
+    if (generation !== artworkGeneration) return;
     albumArtElement.hidden = false;
     artworkFallbackElement.hidden = true;
   };
   albumArtElement.onerror = () => {
+    if (generation !== artworkGeneration) return;
     albumArtElement.hidden = true;
     albumArtElement.removeAttribute("src");
     artworkFallbackElement.hidden = false;
