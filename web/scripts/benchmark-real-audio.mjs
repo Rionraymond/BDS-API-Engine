@@ -12,8 +12,106 @@ if (!inputPaths.length) throw new Error("Usage: node scripts/benchmark-real-audi
 mkdirSync(outputDir, { recursive: true });
 await init(new Uint8Array(readFileSync(new URL("../pkg/bds_core_bg.wasm", import.meta.url))));
 
-function createQualityAccumulator(sourceBlocks) {
-  let blockIndex = 0, offset = 0, frames = 0, signal = 0, error = 0, peakError = 0, decodedPeak = 0;
+const FFT_SIZE = 8192;
+const SPECTRUM_INTERVAL_SECONDS = 5;
+const SPECTRUM_BANDS = [
+  { lower: 0.00, upper: 0.25 },
+  { lower: 0.25, upper: 0.50 },
+  { lower: 0.50, upper: 0.75 },
+  { lower: 0.75, upper: 0.95 },
+  { lower: 0.95, upper: 1.00 },
+];
+
+function fftPower(samples) {
+  const n = samples.length;
+  const real = new Float64Array(n);
+  const imag = new Float64Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (n - 1));
+    real[i] = samples[i] * hann;
+  }
+
+  let j = 0;
+  for (let i = 1; i < n; i += 1) {
+    let bit = n >> 1;
+    while ((j & bit) !== 0) { j ^= bit; bit >>= 1; }
+    j ^= bit;
+    if (i < j) {
+      [real[i], real[j]] = [real[j], real[i]];
+      [imag[i], imag[j]] = [imag[j], imag[i]];
+    }
+  }
+
+  for (let size = 2; size <= n; size <<= 1) {
+    const angle = (-2 * Math.PI) / size;
+    const stepReal = Math.cos(angle);
+    const stepImag = Math.sin(angle);
+    const half = size >> 1;
+    for (let base = 0; base < n; base += size) {
+      let twiddleReal = 1;
+      let twiddleImag = 0;
+      for (let k = 0; k < half; k += 1) {
+        const even = base + k;
+        const odd = even + half;
+        const oddReal = real[odd] * twiddleReal - imag[odd] * twiddleImag;
+        const oddImag = real[odd] * twiddleImag + imag[odd] * twiddleReal;
+        const evenReal = real[even];
+        const evenImag = imag[even];
+        real[even] = evenReal + oddReal;
+        imag[even] = evenImag + oddImag;
+        real[odd] = evenReal - oddReal;
+        imag[odd] = evenImag - oddImag;
+        const nextReal = twiddleReal * stepReal - twiddleImag * stepImag;
+        twiddleImag = twiddleReal * stepImag + twiddleImag * stepReal;
+        twiddleReal = nextReal;
+      }
+    }
+  }
+
+  const power = new Float64Array(n / 2 + 1);
+  for (let k = 0; k <= n / 2; k += 1) {
+    power[k] = real[k] * real[k] + imag[k] * imag[k];
+  }
+  return power;
+}
+
+function addSpectralBands(source, decoded, totals) {
+  const sourcePower = fftPower(source);
+  const decodedPower = fftPower(decoded);
+  for (let k = 1; k < sourcePower.length; k += 1) {
+    const fractionOfNyquist = (2 * k) / FFT_SIZE;
+    const band = SPECTRUM_BANDS.findIndex((item) =>
+      fractionOfNyquist >= item.lower && fractionOfNyquist < item.upper);
+    if (band < 0) continue;
+    totals.source[band] += sourcePower[k];
+    totals.decoded[band] += decodedPower[k];
+  }
+}
+
+function ratioDb(numerator, denominator) {
+  if (!(denominator > 0)) return null;
+  return 10 * Math.log10(Math.max(numerator, 1e-300) / denominator);
+}
+
+function createQualityAccumulator(sourceBlocks, sampleRate) {
+  let blockIndex = 0, offset = 0, frames = 0;
+  let signal = 0, error = 0, peakError = 0, decodedPeak = 0;
+  let sourceSumLeft = 0, sourceSumRight = 0;
+  let decodedSumLeft = 0, decodedSumRight = 0;
+
+  const spectral = {
+    sourceLeft: new Float64Array(FFT_SIZE),
+    sourceRight: new Float64Array(FFT_SIZE),
+    decodedLeft: new Float64Array(FFT_SIZE),
+    decodedRight: new Float64Array(FFT_SIZE),
+    sourceLeftBands: new Array(SPECTRUM_BANDS.length).fill(0),
+    sourceRightBands: new Array(SPECTRUM_BANDS.length).fill(0),
+    decodedLeftBands: new Array(SPECTRUM_BANDS.length).fill(0),
+    decodedRightBands: new Array(SPECTRUM_BANDS.length).fill(0),
+    windows: 0,
+    nextStart: 0,
+  };
+
   function add(interleaved) {
     if (interleaved.length % 2) throw new Error("Decoder returned an incomplete stereo frame.");
     for (let i = 0; i < interleaved.length; i += 2) {
@@ -22,18 +120,86 @@ function createQualityAccumulator(sourceBlocks) {
       }
       if (blockIndex >= sourceBlocks.length) throw new Error("Decoder emitted more frames than the FLAC source.");
       const block = sourceBlocks[blockIndex];
-      for (const [s, d] of [[block.left[offset], interleaved[i]], [block.right[offset], interleaved[i + 1]]]) {
-        const e = s - d; signal += s * s; error += e * e;
-        peakError = Math.max(peakError, Math.abs(e));
-        decodedPeak = Math.max(decodedPeak, Math.abs(d));
+      const sourceLeft = block.left[offset];
+      const sourceRight = block.right[offset];
+      const decodedLeft = interleaved[i];
+      const decodedRight = interleaved[i + 1];
+      const errorLeft = sourceLeft - decodedLeft;
+      const errorRight = sourceRight - decodedRight;
+      signal += sourceLeft * sourceLeft + sourceRight * sourceRight;
+      error += errorLeft * errorLeft + errorRight * errorRight;
+      peakError = Math.max(peakError, Math.abs(errorLeft), Math.abs(errorRight));
+      decodedPeak = Math.max(decodedPeak, Math.abs(decodedLeft), Math.abs(decodedRight));
+      sourceSumLeft += sourceLeft;
+      sourceSumRight += sourceRight;
+      decodedSumLeft += decodedLeft;
+      decodedSumRight += decodedRight;
+
+      const spectralIndex = frames - spectral.nextStart;
+      if (spectralIndex >= 0 && spectralIndex < FFT_SIZE) {
+        spectral.sourceLeft[spectralIndex] = sourceLeft;
+        spectral.sourceRight[spectralIndex] = sourceRight;
+        spectral.decodedLeft[spectralIndex] = decodedLeft;
+        spectral.decodedRight[spectralIndex] = decodedRight;
+        if (spectralIndex === FFT_SIZE - 1) {
+          addSpectralBands(spectral.sourceLeft, spectral.decodedLeft, {
+            source: spectral.sourceLeftBands, decoded: spectral.decodedLeftBands,
+          });
+          addSpectralBands(spectral.sourceRight, spectral.decodedRight, {
+            source: spectral.sourceRightBands, decoded: spectral.decodedRightBands,
+          });
+          spectral.windows += 1;
+          spectral.nextStart += Math.max(FFT_SIZE, Math.round(sampleRate * SPECTRUM_INTERVAL_SECONDS));
+        }
       }
-      offset++; frames++;
+
+      offset++;
+      frames++;
     }
   }
+
   function finish(expected) {
     if (frames !== expected) throw new Error(`Round-trip frame mismatch: expected ${expected}, got ${frames}`);
-    return { frames, snr_db: error === 0 ? null : 10 * Math.log10(signal / error),
-      error_rms: Math.sqrt(error / (frames * 2)), error_peak: peakError, decoded_peak: decodedPeak };
+    const dcSourceLeft = sourceSumLeft / frames;
+    const dcSourceRight = sourceSumRight / frames;
+    const dcDecodedLeft = decodedSumLeft / frames;
+    const dcDecodedRight = decodedSumRight / frames;
+    const frequencyBands = SPECTRUM_BANDS.map((band, index) => {
+      const sourceLeft = spectral.sourceLeftBands[index];
+      const sourceRight = spectral.sourceRightBands[index];
+      const decodedLeft = spectral.decodedLeftBands[index];
+      const decodedRight = spectral.decodedRightBands[index];
+      return {
+        lower_nyquist_fraction: band.lower,
+        upper_nyquist_fraction: band.upper,
+        left_gain_db: ratioDb(decodedLeft, sourceLeft),
+        right_gain_db: ratioDb(decodedRight, sourceRight),
+        combined_gain_db: ratioDb(decodedLeft + decodedRight, sourceLeft + sourceRight),
+        source_energy: sourceLeft + sourceRight,
+        decoded_energy: decodedLeft + decodedRight,
+      };
+    });
+    return {
+      frames,
+      snr_db: error === 0 ? null : 10 * Math.log10(signal / error),
+      error_rms: Math.sqrt(error / (frames * 2)),
+      error_peak: peakError,
+      decoded_peak: decodedPeak,
+      dc_offset: {
+        source_left_ppm: dcSourceLeft * 1e6,
+        source_right_ppm: dcSourceRight * 1e6,
+        decoded_left_ppm: dcDecodedLeft * 1e6,
+        decoded_right_ppm: dcDecodedRight * 1e6,
+        added_left_ppm: (dcDecodedLeft - dcSourceLeft) * 1e6,
+        added_right_ppm: (dcDecodedRight - dcSourceRight) * 1e6,
+      },
+      frequency_response: {
+        method: "Hann-windowed FFT; non-overlapping 8192-frame windows sampled every 5 seconds",
+        nyquist_hz: sampleRate / 2,
+        windows: spectral.windows,
+        bands: frequencyBands,
+      },
+    };
   }
   return { add, finish };
 }
@@ -102,7 +268,7 @@ async function benchmark(path) {
       const metadata = Buffer.alloc(metadataSize);
       if (readSync(readFd, metadata, 0, metadataSize, 44) !== metadataSize) throw new Error("Truncated BDS1 metadata.");
       bdsDecoder = new WasmBdsBlockDecoder(new Uint8Array(header), new Uint8Array(metadata));
-      const quality = createQualityAccumulator(sourceBlocks);
+      const quality = createQualityAccumulator(sourceBlocks, rate);
       const fileSize = (await import("node:fs")).statSync(outputPath).size;
       const payloadStart = 44 + metadataSize;
       const chunk = Buffer.alloc(64 * 1024);
