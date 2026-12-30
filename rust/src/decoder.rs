@@ -502,6 +502,25 @@ mod tests {
     use crate::Profile;
     use std::io::Cursor;
 
+    #[test]
+    fn decoder_keeps_legacy_revision2_filter_metadata_readable() {
+        let metadata = serde_json::json!({
+            "interpolator_filter": {
+                "design": "kaiser-windowed-sinc",
+                "revision": 2,
+                "source_cutoff_hz": 21_600.0,
+                "transition_hz": 2_400.0,
+                "attenuation_target_db": 80.0,
+                "tap_count": 6_529,
+                "group_delay_output_samples": 3_264.0
+            }
+        });
+        let design = decoder_filter_design(64, 48_000, &metadata).unwrap();
+        assert_eq!(design.source_cutoff_hz, 21_600.0);
+        assert_eq!(design.transition_hz, 2_400.0);
+        assert_eq!(design.taps.len(), 6_529);
+    }
+
     fn encoded(profile: Profile, rate: u32, frames: usize) -> (Vec<u8>, Vec<f64>, Vec<f64>) {
         let left: Vec<f64> = (0..frames).map(|i| 0.23 * (2.0 * std::f64::consts::PI * 7.0 * i as f64 / frames as f64).sin()).collect();
         let right: Vec<f64> = (0..frames).map(|i| 0.17 * (2.0 * std::f64::consts::PI * 11.0 * i as f64 / frames as f64 + 0.2).sin()).collect();
