@@ -482,13 +482,13 @@ async function encodeFlac({ file, outputHandle, requestedProfile = "auto" }) {
     const profile = requestedProfile === "auto"
       ? (sampleRateFromStreamInfo < 192_000 ? "BDS4" : sampleRateFromStreamInfo < 384_000 ? "BDS8" : "BDS16")
       : requestedProfile;
-    if (profile !== "BDS4" && profile !== "BDS8") {
-      throw new Error("Select a valid BDS4 or BDS8 encoding profile.");
+    if (!["BDS4", "BDS8", "BDS16"].includes(profile)) {
+      throw new Error("Select a valid BDS4, BDS8 or BDS16 encoding profile.");
     }
     if (profile === "BDS4" && sampleRateFromStreamInfo >= 192_000) {
       throw new Error("BDS4 / OSR32 is not valid at 192 kHz or above; select BDS8 / OSR64.");
     }
-    const osr = profile === "BDS4" ? 32 : 64;
+    const osr = profile === "BDS4" ? 32 : profile === "BDS8" ? 64 : 128;
     const metadata = {
       ...parsed.metadata,
       codec: "BDS",
