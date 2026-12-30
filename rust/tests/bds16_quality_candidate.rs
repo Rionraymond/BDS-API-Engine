@@ -9,7 +9,7 @@ use bds_core::modulator::{ModulatorConfig, TernaryModulator};
 
 fn render_and_measure(feedback_1: f64, feedback_2: f64, amplitude: f64, bin: usize) -> (f64, f64) {
     const OSR: usize = 128;
-    const FRAMES: usize = 512;
+    const FRAMES: usize = 4096;
     let input: Vec<f64> = (0..FRAMES)
         .map(|n| amplitude * (2.0 * std::f64::consts::PI * bin as f64 * n as f64
             / FRAMES as f64).sin())
@@ -64,25 +64,33 @@ fn bds16_osr128_quality_candidate_screen_is_reproducible() {
         ("near-1.95", 1.95, -0.95),
     ];
     let amplitudes = [0.20, 0.60, 0.90];
-    let bins = [3usize, 31, 120];
+    // Coherent tones span low, mid, upper, and near-Nyquist regions at 48 kHz.
+    let bins = [20usize, 512, 1024, 1800, 1950];
 
     for (name, a1, a2) in candidates {
         let mut scores = Vec::new();
+        let mut per_bin: Vec<Vec<f64>> = vec![Vec::new(); bins.len()];
         let mut peak = 0.0_f64;
         for amplitude in amplitudes {
-            for bin in bins {
+            for (bin_index, bin) in bins.iter().copied().enumerate() {
                 let (snr, state_peak) = render_and_measure(a1, a2, amplitude, bin);
                 assert!(snr.is_finite(), "{name}: non-finite SNR");
                 assert!(state_peak.is_finite(), "{name}: non-finite state");
                 assert!(state_peak < 16.0, "{name}: state peak {state_peak} exceeded limit");
                 scores.push(snr);
+                per_bin[bin_index].push(snr);
                 peak = peak.max(state_peak);
             }
         }
         let mean_snr = scores.iter().sum::<f64>() / scores.len() as f64;
         let min_snr = scores.iter().copied().fold(f64::INFINITY, f64::min);
+        let by_frequency = bins.iter().zip(per_bin.iter()).map(|(bin, values)| {
+            let mean = values.iter().sum::<f64>() / values.len() as f64;
+            let min = values.iter().copied().fold(f64::INFINITY, f64::min);
+            format!("{}Hz:{:.2}/{:.2}dB", *bin as f64 * 48_000.0 / FRAMES as f64, mean, min)
+        }).collect::<Vec<_>>().join(",");
         eprintln!(
-            "BDS16_OSR128 candidate={name} a1={a1:.6} a2={a2:.6} mean_snr_db={mean_snr:.3} min_snr_db={min_snr:.3} peak_state={peak:.6}"
+            "BDS16_OSR128 candidate={name} a1={a1:.6} a2={a2:.6} mean_snr_db={mean_snr:.3} min_snr_db={min_snr:.3} peak_state={peak:.6} by_frequency=[{by_frequency}]"
         );
     }
 }
