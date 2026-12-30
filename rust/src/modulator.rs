@@ -20,17 +20,17 @@ pub const BDS8_EF2_REFERENCE: ModulatorConfig = ModulatorConfig {
 };
 
 
-/// Experimental OSR128 second-order candidate D.
+/// Experimental OSR128 second-order candidate B.
 ///
-/// Candidate B (0.25 / 0.75) overloaded on sustained 44.1 kHz near-Nyquist
-/// audio. First-order candidate C (0.8 / 0.0) lost DC tracking. Candidate D
-/// retains a1 + a2 = 1.0 for zero-DC error feedback. Near-full-scale
-/// near-Nyquist tests reached a bounded state around 24.4, so the experimental
-/// telemetry limit is widened to 32. This is a measured engineering guard,
-/// not a proof of universal stability or audio fidelity.
-pub const BDS16_EF2_EXPERIMENTAL_D: ModulatorConfig = ModulatorConfig {
-    name: "BDS16-EF2-EXPERIMENTAL-D", osr: 128,
-    feedback_1: 0.0, feedback_2: 1.0, state_limit: 32.0,
+/// Candidate B (0.25 / 0.75) retained the best measured overall round-trip
+/// quality among the screened DC-preserving candidates. Its 44.1 kHz
+/// near-Nyquist state exceeds the old 16.0 telemetry threshold, but remains
+/// bounded below 32.0 in the two-second 0.85–1.0 stress matrix. Candidate D
+/// (0.0 / 1.0) had slightly worse near-Nyquist results and materially lower
+/// SNR on ordinary tone/multitone fixtures. BDS16 remains experimental.
+pub const BDS16_EF2_EXPERIMENTAL_B: ModulatorConfig = ModulatorConfig {
+    name: "BDS16-EF2-EXPERIMENTAL-B", osr: 128,
+    feedback_1: 0.25, feedback_2: 0.75, state_limit: 32.0,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -318,7 +318,7 @@ mod tests {
     fn profile_reference_constants_are_distinct() {
         assert_eq!(BDS4_EF2_REFERENCE.osr, 32);
         assert_eq!(BDS8_EF2_REFERENCE.osr, 64);
-        assert_eq!(BDS16_EF2_EXPERIMENTAL_D.osr, 128);
+        assert_eq!(BDS16_EF2_EXPERIMENTAL_B.osr, 128);
         assert_ne!(BDS4_EF2_REFERENCE.feedback_1, BDS8_EF2_REFERENCE.feedback_1);
     }
 
@@ -328,15 +328,15 @@ mod tests {
             .map(|i| 0.72 * (i as f64 * 0.00073).sin()
                 + 0.11 * (i as f64 * 0.017).sin())
             .collect();
-        let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL_D).unwrap();
+        let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL_B).unwrap();
         for block in input.chunks(1024) {
             let symbols = modulator.process(block).unwrap();
             assert_eq!(symbols.len(), block.len());
             assert!(symbols.iter().all(|symbol| (-1..=1).contains(symbol)));
             let (state_1, state_2) = modulator.states();
             assert!(state_1.is_finite() && state_2.is_finite());
-            assert!(state_1.abs() <= BDS16_EF2_EXPERIMENTAL_D.state_limit);
-            assert!(state_2.abs() <= BDS16_EF2_EXPERIMENTAL_D.state_limit);
+            assert!(state_1.abs() <= BDS16_EF2_EXPERIMENTAL_B.state_limit);
+            assert!(state_2.abs() <= BDS16_EF2_EXPERIMENTAL_B.state_limit);
         }
         assert_eq!(modulator.stats().symbols_processed, input.len() as u64);
         assert_eq!(modulator.stats().overload_count, 0);
@@ -370,7 +370,7 @@ mod tests {
         cases.push(("deterministic_white_noise", noise));
 
         for (name, input) in cases {
-            let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL_D).unwrap();
+            let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL_B).unwrap();
             for (block_index, block) in input.chunks(1024).enumerate() {
                 let symbols = modulator.process(block)
                     .unwrap_or_else(|error| panic!("{name}, block {block_index}: {error}"));
@@ -378,15 +378,15 @@ mod tests {
                 assert!(symbols.iter().all(|symbol| (-1..=1).contains(symbol)), "{name}");
                 let (state_1, state_2) = modulator.states();
                 assert!(state_1.is_finite() && state_2.is_finite(), "{name}: non-finite state");
-                assert!(state_1.abs() < BDS16_EF2_EXPERIMENTAL_D.state_limit, "{name}: state_1={state_1}");
-                assert!(state_2.abs() < BDS16_EF2_EXPERIMENTAL_D.state_limit, "{name}: state_2={state_2}");
+                assert!(state_1.abs() < BDS16_EF2_EXPERIMENTAL_B.state_limit, "{name}: state_1={state_1}");
+                assert!(state_2.abs() < BDS16_EF2_EXPERIMENTAL_B.state_limit, "{name}: state_2={state_2}");
             }
             let stats = modulator.stats();
             assert_eq!(stats.symbols_processed, N as u64, "{name}: symbol count");
             assert_eq!(stats.overload_count, 0, "{name}: overload count");
             assert!(stats.peak_state_1.is_finite() && stats.peak_state_2.is_finite(), "{name}");
-            assert!(stats.peak_state_1 < BDS16_EF2_EXPERIMENTAL_D.state_limit, "{name}: peak state 1");
-            assert!(stats.peak_state_2 < BDS16_EF2_EXPERIMENTAL_D.state_limit, "{name}: peak state 2");
+            assert!(stats.peak_state_1 < BDS16_EF2_EXPERIMENTAL_B.state_limit, "{name}: peak state 1");
+            assert!(stats.peak_state_2 < BDS16_EF2_EXPERIMENTAL_B.state_limit, "{name}: peak state 2");
         }
     }
 
@@ -394,7 +394,7 @@ mod tests {
     fn bds16_dc_symbol_balance_tracks_small_constant_offsets() {
         const N: usize = 262_144;
         for dc in [-0.01, -0.001, -0.0001, 0.0001, 0.001, 0.01] {
-            let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL_D).unwrap();
+            let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL_B).unwrap();
             for block in vec![dc; N].chunks(4096) {
                 modulator.process(block).unwrap();
             }
