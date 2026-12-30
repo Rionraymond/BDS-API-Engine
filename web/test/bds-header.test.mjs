@@ -4,7 +4,7 @@ import { parseBdsHeader } from "../src/bds.js";
 
 function makeHeader(sampleRate, osr) {
   const metadata = new TextEncoder().encode(JSON.stringify({
-    codec: "BDS", profile: osr === 32 ? "BDS4" : "BDS8", osr,
+    codec: "BDS", profile: osr === 32 ? "BDS4" : osr === 64 ? "BDS8" : "BDS16", osr,
   }));
   const payloadSize = Math.ceil((2 * osr) / 5);
   const header = new Uint8Array(44);
@@ -64,4 +64,13 @@ test("BDS1 parser rejects metadata beyond the 16 MiB application budget", () => 
     () => parseBdsHeader(fixture.header, new Uint8Array(), 44 + 16 * 1024 * 1024 + 1 + 13),
     /Unsupported BDS1 header fields/,
   );
+});
+
+
+test("BDS1 parser accepts BDS16 OSR128 and validates its metadata identity", () => {
+  const fixture = makeHeader(384_000, 128);
+  const parsed = parseBdsHeader(fixture.header, fixture.metadata, fixture.fileSize);
+  assert.equal(parsed.sampleRate, 384_000);
+  assert.equal(parsed.osr, 128);
+  assert.equal(parsed.metadata.profile, "BDS16");
 });
