@@ -53,6 +53,73 @@ fn render_and_measure(feedback_1: f64, feedback_2: f64, amplitude: f64, bin: usi
     (snr_db, stats.peak_state_1.max(stats.peak_state_2))
 }
 
+fn render_44k_high_band_candidate(
+    feedback_1: f64,
+    feedback_2: f64,
+) -> (f64, f64, u64) {
+    const OSR: usize = 128;
+    const RATE: u32 = 44_100;
+    const FRAMES: usize = 4096;
+    const FREQUENCY: f64 = 21_500.0;
+    const AMPLITUDE: f64 = 0.85;
+    let input: Vec<f64> = (0..FRAMES)
+        .map(|n| AMPLITUDE * (2.0 * std::f64::consts::PI * FREQUENCY
+            * n as f64 / RATE as f64).sin())
+        .collect();
+    let design = design_interpolator_for_rate(OSR, RATE, None, None, 80.0).unwrap();
+    let mut interpolator = PolyphaseInterpolator::new(&design.taps, OSR).unwrap();
+    let high_rate = interpolator.process(&input).unwrap();
+    let mut modulator = TernaryModulator::new(ModulatorConfig {
+        name: "BDS16-OSR128-44K1-975NYQUIST-RESEARCH",
+        osr: OSR as u16, feedback_1, feedback_2, state_limit: 16.0,
+    }).unwrap();
+    let symbols = modulator.process(&high_rate).unwrap();
+    let stats = modulator.stats().clone();
+    let mut reconstructor = TernaryReconstructor::new(&design).unwrap();
+    let mut reconstructed = reconstructor.process(&symbols).unwrap().samples;
+    reconstructed.extend(reconstructor.flush().unwrap().samples);
+
+    let delay = (2.0 * design.group_delay_output_samples / OSR as f64).round() as usize;
+    let available = reconstructed.len().saturating_sub(delay).min(FRAMES);
+    let margin = 32usize.min(available / 4);
+    let mut signal_energy = 0.0;
+    let mut error_energy = 0.0;
+    for i in margin..available.saturating_sub(margin) {
+        signal_energy += input[i] * input[i];
+        error_energy += (input[i] - reconstructed[delay + i]).powi(2);
+    }
+    let snr = 10.0 * (signal_energy / error_energy.max(1e-30)).log10();
+    (snr, stats.peak_state_1.max(stats.peak_state_2), stats.overload_count)
+}
+
+#[test]
+#[ignore = "slow 44.1 kHz / 97.5% Nyquist coefficient screen; executed in dedicated CI step"]
+fn bds16_44k_high_level_near_nyquist_feedback_grid_is_reported() {
+    let candidates = [
+        ("sum1-0.00", 0.00, 1.00),
+        ("sum1-0.05", 0.05, 0.95),
+        ("sum1-0.10", 0.10, 0.90),
+        ("sum1-0.15", 0.15, 0.85),
+        ("sum1-0.20", 0.20, 0.80),
+        ("sum1-0.25", 0.25, 0.75),
+        ("sum1-0.30", 0.30, 0.70),
+        ("sum1-0.35", 0.35, 0.65),
+        ("sum1-0.40", 0.40, 0.60),
+        ("sum1-0.50", 0.50, 0.50),
+        ("sum1-0.60", 0.60, 0.40),
+    ];
+    let mut stable = 0usize;
+    for (name, a1, a2) in candidates {
+        let (snr, peak, overloads) = render_44k_high_band_candidate(a1, a2);
+        assert!(snr.is_finite() && peak.is_finite(), "{name}: non-finite metric");
+        if overloads == 0 && peak < 16.0 { stable += 1; }
+        eprintln!(
+            "BDS16_44K1_975NYQUIST candidate={name} a1={a1:.3} a2={a2:.3} peak_state={peak:.6} overloads={overloads} reconstructed_snr_db={snr:.3}"
+        );
+    }
+    assert!(stable > 0, "No candidate remains stable at 44.1 kHz high-level near-Nyquist input");
+}
+
 #[test]
 #[ignore = "long full-band stability qualification; executed in dedicated CI step"]
 fn bds16_lower_feedback_candidate_long_run_near_nyquist_is_stable() {
