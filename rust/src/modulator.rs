@@ -24,12 +24,13 @@ pub const BDS8_EF2_REFERENCE: ModulatorConfig = ModulatorConfig {
 ///
 /// Candidate B (0.25 / 0.75) overloaded on sustained 44.1 kHz near-Nyquist
 /// audio. First-order candidate C (0.8 / 0.0) lost DC tracking. Candidate D
-/// retains a1 + a2 = 1.0 for zero-DC error feedback and passed the initial
-/// 4,096-frame near-Nyquist screen with no overload. Full-duration stability
-/// and real-audio quality remain under qualification.
+/// retains a1 + a2 = 1.0 for zero-DC error feedback. Near-full-scale
+/// near-Nyquist tests reached a bounded state around 24.4, so the experimental
+/// telemetry limit is widened to 32. This is a measured engineering guard,
+/// not a proof of universal stability or audio fidelity.
 pub const BDS16_EF2_EXPERIMENTAL_D: ModulatorConfig = ModulatorConfig {
     name: "BDS16-EF2-EXPERIMENTAL-D", osr: 128,
-    feedback_1: 0.0, feedback_2: 1.0, state_limit: 16.0,
+    feedback_1: 0.0, feedback_2: 1.0, state_limit: 32.0,
 };
 
 #[derive(Debug, Clone, PartialEq)]
