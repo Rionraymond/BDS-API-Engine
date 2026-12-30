@@ -276,3 +276,43 @@ fn bds16_selected_candidate_is_stable_for_full_duration_44100_near_nyquist_audio
     }
 }
 
+
+
+#[test]
+#[ignore = "one-second full-rate candidate D stress; executed in dedicated CI step"]
+fn bds16_candidate_d_zero_sum_feedback_long_44100_stress_is_reported() {
+    const RATE: u32 = 44_100;
+    const FRAMES: usize = RATE as usize;
+    const BLOCK: usize = 2048;
+    // Candidate D (0, 1) showed the lowest state among DC-preserving
+    // second-order candidates in the short 97.5%-Nyquist screen.
+    // This longer test reports whether that result survives phase/amplitude
+    // variation; it does not promote the candidate or relax the state limit.
+    for amplitude in [0.30_f64, 0.85, 0.98, 0.999] {
+        let mut encoder = StereoEncoder::new(Profile::Bds16, RATE, Some(0.0), Some(1.0)).unwrap();
+        for first in (0..FRAMES).step_by(BLOCK) {
+            let count = (FRAMES - first).min(BLOCK);
+            let left: Vec<f64> = (first..first + count)
+                .map(|n| amplitude * (2.0 * std::f64::consts::PI * 21_500.0 * n as f64 / RATE as f64).sin())
+                .collect();
+            let right: Vec<f64> = (first..first + count)
+                .map(|n| amplitude * (2.0 * std::f64::consts::PI * 21_200.0 * n as f64 / RATE as f64).sin())
+                .collect();
+            encoder.process(&left, &right).unwrap();
+        }
+        let _ = encoder.flush().unwrap();
+        for (channel, stats) in [
+            ("left", encoder.left_stats()),
+            ("right", encoder.right_stats()),
+        ] {
+            let peak = stats.peak_state_1.max(stats.peak_state_2);
+            eprintln!(
+                "BDS16_CANDIDATE_D_LONG amplitude={amplitude:.3} channel={channel} peak_state={peak:.6} overloads={} symbols={}",
+                stats.overload_count, stats.symbols_processed,
+            );
+            assert!(peak.is_finite(), "{channel}: non-finite state at amplitude {amplitude}");
+            assert_eq!(stats.overload_count, 0, "{channel}: candidate D overload at amplitude {amplitude}");
+            assert!(peak < 32.0, "{channel}: candidate D exceeded hard state bound at amplitude {amplitude}");
+        }
+    }
+}
