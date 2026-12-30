@@ -54,11 +54,16 @@ fn render_and_measure(feedback_1: f64, feedback_2: f64, amplitude: f64, bin: usi
 }
 
 #[test]
+#[ignore = "slow coefficient qualification screen; executed in dedicated CI step"]
 fn bds16_osr128_quality_candidate_screen_is_reproducible() {
-    // Screen memoryless, first-order, and second-order feedback families.
-    // This is a research matrix only; no candidate silently replaces production.
+    // Screen a wider sum(a1,a2)=1 family to retain zero DC gain in the
+    // linearized error-feedback model while varying the secondary pole.
+    // Memoryless is included only as a stability/noise baseline.
     let candidates = [
         ("memoryless", 0.0, 0.0),
+        ("sum1-0.25", 0.25, 0.75),
+        ("sum1-0.50", 0.50, 0.50),
+        ("sum1-0.75", 0.75, 0.25),
         ("first-order", 1.0, 0.0),
         ("low-2nd-order", 1.25, -0.25),
         ("mid-2nd-order", 1.50, -0.50),
