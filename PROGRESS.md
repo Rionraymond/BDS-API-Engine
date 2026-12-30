@@ -4,7 +4,7 @@ Last updated: 2026-12-30 (UTC)
 Repository: https://github.com/Rionraymond/BDS-API-Engine
 Active branch: feature/bds16-osr128
 
-## Latest validation checkpoint — BDS16 playback verified on user Windows device
+## Earlier validation checkpoint — BDS16 playback verified on user Windows device
 - CI run `52745277487` completed successfully for commit `31654e7487e6ef70acd56b4d6df1f22c9e3956cc`.
 - Fixed the reported `Invalid BDS1 playback integrity geometry` error: both browser playback-integrity geometry validators had allowlists limited to OSR32/64 and rejected valid BDS16 OSR128 files. Both now accept OSR32/64/128.
 - Added dedicated regression tests for BDS16 OSR128 playback-integrity geometry and streaming payload validation, including CRC and padding checks.
