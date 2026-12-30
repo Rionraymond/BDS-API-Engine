@@ -17,13 +17,13 @@ function updateProfileControl(file) {
   const isBds = name.endsWith(".bds");
   profileSelect.disabled = isDsf || isBds;
   if (isDsf) {
-    profileSelect.value = "BDS8";
-    profileHelp.textContent = "DSF input is converted through PCM rates of 192 kHz or higher, so BDS8 / OSR64 is required.";
+    profileSelect.value = "auto";
+    profileHelp.textContent = "DSF DSD64–DSD512 maps to PCM 192 kHz–1.536 MHz. Automatic selects BDS8 at 192 kHz and BDS16 from 384 kHz; BDS16 is also available manually at every mapped rate.";
   } else if (isBds) {
     profileHelp.textContent = "BDS input is decoded to WAV; the profile selector does not apply.";
   } else {
     profileSelect.disabled = false;
-    profileHelp.textContent = "Automatic selects BDS4 below 192 kHz, BDS8 from 192 kHz to below 384 kHz, and experimental BDS16 from 384 kHz. BDS4 is not valid at 192 kHz or above.";
+    profileHelp.textContent = "Automatic selects BDS4 below 192 kHz, BDS8 from 192 kHz to below 384 kHz, and BDS16 from 384 kHz. Manual BDS16 is available from 44.1 kHz through 1.536 MHz.";
   }
 }
 
