@@ -95,7 +95,7 @@ fn validate_payload(payload:&[u8],symbol_count:u64)->Result<(),Error>{
 pub(crate) fn validate_metadata(header:&Header,metadata:&Value)->Result<(),Error>{
     if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be a JSON object"));}
     if let Some(value)=metadata.get("osr"){if value.as_u64()!=Some(header.osr as u64){return Err(Error::Invalid("BDS1 metadata OSR does not match header"));}}
-    if let Some(value)=metadata.get("profile"){let expected=match header.profile(){Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8",Profile::Bds16=>"BDS16",Profile::Bds16=>"BDS16",Profile::Bds16=>"BDS16"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 metadata profile does not match header"));}}
+    if let Some(value)=metadata.get("profile"){let expected=match header.profile(){Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8",Profile::Bds16=>"BDS16"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 metadata profile does not match header"));}}
     if let Some(value)=metadata.get("codec"){if value.as_str()!=Some("BDS"){return Err(Error::Invalid("BDS1 metadata codec identity"));}}
     Ok(())
 }
@@ -122,7 +122,7 @@ impl<W:Write+Seek>BdsWriter<W>{
         if config.profile==Profile::Bds4 && config.sample_rate >= 192_000{return Err(Error::Invalid("BDS4 / OSR32 is not valid at 192 kHz or above; use BDS8 / OSR64"));}
         if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be JSON object"));}
         if let Some(value)=metadata.get("osr"){if value.as_u64()!=Some(config.profile.osr() as u64){return Err(Error::Invalid("BDS1 writer metadata OSR mismatch"));}}
-        if let Some(value)=metadata.get("profile"){let expected=match config.profile{Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 writer metadata profile mismatch"));}}
+        if let Some(value)=metadata.get("profile"){let expected=match config.profile{Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8",Profile::Bds16=>"BDS16"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 writer metadata profile mismatch"));}}
         if let Some(value)=metadata.get("codec"){if value.as_str()!=Some("BDS"){return Err(Error::Invalid("BDS1 writer metadata codec identity"));}}
         let meta=serde_json::to_vec(metadata).map_err(|_|Error::Invalid("BDS1 metadata serialization"))?;
         if meta.is_empty()||meta.len()>MAX_METADATA_SIZE{return Err(Error::Invalid("BDS1 metadata size limit"));}
