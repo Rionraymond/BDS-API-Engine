@@ -36,7 +36,7 @@ pub enum ModulatorError {
 impl std::fmt::Display for ModulatorError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UnsupportedOsr => write!(f, "OSR must be 32 or 64"),
+            Self::UnsupportedOsr => write!(f, "OSR must be 32, 64 or 128"),
             Self::NonFiniteConfiguration => write!(f, "modulator coefficients must be finite"),
             Self::InvalidStateLimit => write!(f, "state limit must be finite and positive"),
             Self::InvalidInput => write!(f, "input must be finite and within the transient-safe range [-2, 2]"),
@@ -79,7 +79,7 @@ pub struct TernaryModulator {
 }
 impl TernaryModulator {
     pub fn new(config: ModulatorConfig) -> Result<Self, ModulatorError> {
-        if !matches!(config.osr, 32 | 64) { return Err(ModulatorError::UnsupportedOsr); }
+        if !matches!(config.osr, 32 | 64 | 128) { return Err(ModulatorError::UnsupportedOsr); }
         if !config.feedback_1.is_finite() || !config.feedback_2.is_finite() {
             return Err(ModulatorError::NonFiniteConfiguration);
         }
