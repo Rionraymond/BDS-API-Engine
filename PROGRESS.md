@@ -25,3 +25,11 @@ Active branch: feature/bds16-osr128
 - Do not claim bit-perfect output or production readiness without device-level and real-audio validation.
 - Keep the stateful decoder sequential; parallelize bounded file reads only.
 - Run targeted tests after changes and full CI at checkpoints; repair failures and rerun before proceeding.
+
+
+## BDS16 coefficient optimization checkpoint — 2026-12-30
+- CI run `52747952215` for commit `8cb3012755da64544a2332954e617f44f2ce9910` completed successfully, including the new candidate-reporting step.
+- Production-chain screening results: baseline 1.875/-0.875 = mean SNR 13.052 dB, minimum 11.201 dB, peak state 1.486237; 1.90/-0.90 = 13.051 dB, 11.201 dB, 1.497936; 1.925/-0.925 = 13.053 dB, 11.208 dB, 1.666507; 1.95/-0.95 = 13.053 dB, 11.207 dB, 1.972638.
+- No candidate shows a material SNR gain. Higher candidates increase peak internal state, so the baseline coefficients remain in production. No fidelity-improvement claim is made.
+- Full workflow passed: Rust tests (89 + 4 + 1 + 9), player/FLAC integration, production build, Windows package assembly and artifact upload.
+- Remaining qualification: dedicated filter optimization, wider real-audio/objective quality comparison, long-duration playback/device memory stress and cross-browser/device checks. Automated CI cannot replace listening/physical-device qualification.
