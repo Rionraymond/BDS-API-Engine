@@ -336,7 +336,8 @@ impl ChannelEncoder {
         let interpolator = PolyphaseInterpolator::new(&design.taps, osr)?;
         let config: ModulatorConfig = match profile {
             Profile::Bds4 => BDS4_EF2_REFERENCE,
-            Profile::Bds8 => BDS8_EF2_REFERENCE,\n            Profile::Bds16 => BDS16_EF2_EXPERIMENTAL,
+            Profile::Bds8 => BDS8_EF2_REFERENCE,
+            Profile::Bds16 => BDS16_EF2_EXPERIMENTAL,
         };
         let modulator = TernaryModulator::new(config)?;
         Ok(Self { interpolator, modulator, design })
