@@ -1,4 +1,4 @@
-import { parseBdsHeader } from "./bds.js";
+import { MAX_METADATA_SIZE, parseBdsHeader } from "./bds.js";
 import { ScriptProcessorFallback } from "./script-processor-fallback.js";
 
 const PLAYBACK_CHUNK_BYTES = 512 * 1024;
@@ -60,7 +60,7 @@ export class BdsRealtimePlayer {
       const metadataSize = new DataView(
         headerBytes.buffer, headerBytes.byteOffset, headerBytes.byteLength,
       ).getUint32(40, true);
-      if (metadataSize === 0 || metadataSize > 1024 * 1024) {
+      if (metadataSize === 0 || metadataSize > MAX_METADATA_SIZE) {
         throw new Error("BDS1 metadata size is invalid.");
       }
       const metadataBytes = new Uint8Array(
