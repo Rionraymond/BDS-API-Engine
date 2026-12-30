@@ -130,3 +130,22 @@ test("downmixes one through eight channels to bounded stereo", () => {
   assert.equal(stereo.left[0],0.5);
   assert.equal(stereo.right[0],-0.5);
 });
+
+
+test("clamps only decoder rounding overshoot at signed PCM full scale", () => {
+  const low = new Float32Array([-1.000030517578125, -0.5, 0]);
+  const high = new Float32Array([1.000030517578125, 0.5, 0]);
+  const stereo = downmixFlacChannels([low, high]);
+  assert.deepEqual([...stereo.left], [-1, -0.5, 0]);
+  assert.deepEqual([...stereo.right], [1, 0.5, 0]);
+
+  const inRangeLeft = new Float32Array([-1, 0.25]);
+  const inRangeRight = new Float32Array([1, -0.25]);
+  const unchanged = downmixFlacChannels([inRangeLeft, inRangeRight]);
+  assert.equal(unchanged.left, inRangeLeft);
+  assert.equal(unchanged.right, inRangeRight);
+
+  const mono = downmixFlacChannels([new Float32Array([-1.000030517578125, 0.75])]);
+  assert.deepEqual([...mono.left], [-1, 0.75]);
+  assert.equal(mono.left, mono.right);
+});
