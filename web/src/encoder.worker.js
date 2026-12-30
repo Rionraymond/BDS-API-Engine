@@ -641,7 +641,7 @@ async function encodeFlac({ file, outputHandle, requestedProfile = "auto" }) {
     decoder?.free?.();
   }
 }
-async function encodeDsf({ file, outputHandle }) {
+async function encodeDsf({ file, outputHandle, requestedProfile = "auto" }) {
   cancelRequested = false;
   let encoder = null;
   let writable = null;
@@ -659,15 +659,25 @@ async function encodeDsf({ file, outputHandle }) {
     ]);
     const pcmRate = pcmRates.get(dsf.sampleRate);
     if (!pcmRate) throw new Error("Unsupported DSF DSD rate.");
+    const profile = requestedProfile === "auto"
+      ? (pcmRate < 384_000 ? "BDS8" : "BDS16")
+      : requestedProfile;
+    if (!["BDS4", "BDS8", "BDS16"].includes(profile)) {
+      throw new Error("Select a valid BDS4, BDS8 or BDS16 encoding profile.");
+    }
+    if (profile === "BDS4" && pcmRate >= 192_000) {
+      throw new Error("BDS4 / OSR32 is not valid for DSF-derived PCM at 192 kHz or above.");
+    }
+    const osr = profile === "BDS4" ? 32 : profile === "BDS8" ? 64 : 128;
     const metadata = {
       source_name: file.name,
       encoder: { name: "BDS-Next experimental Rust/WASM", version: "0.1.0" },
     };
     encoder = new WasmDsdBdsBlockEncoder(
-      dsf.sampleRate, dsf.sampleCountBig, 24, JSON.stringify(metadata),
+      dsf.sampleRate, dsf.sampleCountBig, 24, profile, JSON.stringify(metadata),
     );
     const prefix = encoder.prefix();
-    const payloadSize = Math.ceil(dsf.nominalPcmFrames * 2 * 64 / 5);
+    const payloadSize = Math.ceil(dsf.nominalPcmFrames * 2 * osr / 5);
     const estimatedSize = prefix.byteLength + payloadSize;
     const chunks = [];
     if (outputHandle) {
@@ -722,7 +732,7 @@ async function encodeDsf({ file, outputHandle }) {
       const percent = ((blockIndex + 1) / dsf.blockCount) * 100;
       self.postMessage({
         type: "progress", percent,
-        detail: `DSF ${dsf.sampleRate.toLocaleString()} Hz → PCM ${pcmRate.toLocaleString()} Hz · BDS8 · block ${blockIndex + 1}/${dsf.blockCount}`,
+        detail: `DSF ${dsf.sampleRate.toLocaleString()} Hz → PCM ${pcmRate.toLocaleString()} Hz · ${profile} OSR${osr} · block ${blockIndex + 1}/${dsf.blockCount}`,
       });
     }
 
@@ -753,7 +763,7 @@ async function encodeDsf({ file, outputHandle }) {
       throw new Error("DSF conversion did not produce the declared PCM frame count.");
     }
     const finalParts = encoder.finalize();
-    const detail = `DSF ${dsf.sampleRate.toLocaleString()} Hz → PCM ${pcmRate.toLocaleString()} Hz · 24-bit · BDS8 OSR64 · ${dsf.nominalPcmFrames.toLocaleString()} frames · BDS1 v1`;
+    const detail = `DSF ${dsf.sampleRate.toLocaleString()} Hz → PCM ${pcmRate.toLocaleString()} Hz · 24-bit · ${profile} OSR${osr} · ${dsf.nominalPcmFrames.toLocaleString()} frames · BDS1 v1`;
     if (writable) {
       await finalizeBdsFile(writable, finalParts);
       writable = null;
