@@ -34,10 +34,10 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Profile { Bds4, Bds8 }
+pub enum Profile { Bds4, Bds8, Bds16 }
 impl Profile {
-    pub fn osr(self)->u16 { match self { Self::Bds4=>32, Self::Bds8=>64 } }
-    pub fn from_osr(osr:u16)->Result<Self,Error>{match osr{32=>Ok(Self::Bds4),64=>Ok(Self::Bds8),_=>Err(Error::Unsupported("BDS1 OSR; supported profiles are 32 and 64"))}}
+    pub fn osr(self)->u16 { match self { Self::Bds4=>32, Self::Bds8=>64, Self::Bds16=>128 } }
+    pub fn from_osr(osr:u16)->Result<Self,Error>{match osr{32=>Ok(Self::Bds4),64=>Ok(Self::Bds8),128=>Ok(Self::Bds16),_=>Err(Error::Unsupported("BDS1 OSR; supported profiles are 32, 64 and 128"))}}
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,7 +95,7 @@ fn validate_payload(payload:&[u8],symbol_count:u64)->Result<(),Error>{
 pub(crate) fn validate_metadata(header:&Header,metadata:&Value)->Result<(),Error>{
     if !metadata.is_object(){return Err(Error::Invalid("BDS1 metadata must be a JSON object"));}
     if let Some(value)=metadata.get("osr"){if value.as_u64()!=Some(header.osr as u64){return Err(Error::Invalid("BDS1 metadata OSR does not match header"));}}
-    if let Some(value)=metadata.get("profile"){let expected=match header.profile(){Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 metadata profile does not match header"));}}
+    if let Some(value)=metadata.get("profile"){let expected=match header.profile(){Profile::Bds4=>"BDS4",Profile::Bds8=>"BDS8",Profile::Bds16=>"BDS16"};if value.as_str()!=Some(expected){return Err(Error::Invalid("BDS1 metadata profile does not match header"));}}
     if let Some(value)=metadata.get("codec"){if value.as_str()!=Some("BDS"){return Err(Error::Invalid("BDS1 metadata codec identity"));}}
     Ok(())
 }
@@ -199,7 +199,7 @@ impl BdsStreamWriter {
             }
         }
         if let Some(value) = metadata.get("profile") {
-            let expected = match config.profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8" };
+            let expected = match config.profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8", Profile::Bds16 => "BDS16" };
             if value.as_str() != Some(expected) {
                 return Err(Error::Invalid("BDS1 writer metadata profile mismatch"));
             }
