@@ -49,7 +49,7 @@ impl From<ContainerError> for EncoderError {
 }
 
 fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) -> Result<Value, EncoderError> {
-    let profile_name = match profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8" };
+    let profile_name = match profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8", Profile::Bds16 => "BDS16" };
     let object = metadata.as_object_mut().ok_or(EncoderError::InvalidMetadata)?;
     for (key, expected) in [
         ("codec", Value::String("BDS".to_owned())),
