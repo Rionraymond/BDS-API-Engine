@@ -303,7 +303,8 @@ mod tests {
     #[test]
     fn profile_reference_constants_are_distinct() {
         assert_eq!(BDS4_EF2_REFERENCE.osr, 32);
-        assert_eq!(BDS8_EF2_REFERENCE.osr, 64);\n        assert_eq!(BDS16_EF2_EXPERIMENTAL.osr, 128);
+        assert_eq!(BDS8_EF2_REFERENCE.osr, 64);
+        assert_eq!(BDS16_EF2_EXPERIMENTAL.osr, 128);
         assert_ne!(BDS4_EF2_REFERENCE.feedback_1, BDS8_EF2_REFERENCE.feedback_1);
     }
 
