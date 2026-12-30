@@ -39,7 +39,7 @@ jobs:
       - name: Report BDS16 OSR128 coefficient quality candidates
         run: |
           set -o pipefail
-          cargo test --manifest-path rust/Cargo.toml --test bds16_quality_candidate -- --nocapture | tee /tmp/bds16-coefficient-screen.txt
+          cargo test --manifest-path rust/Cargo.toml --test bds16_quality_candidate -- --ignored --nocapture | tee /tmp/bds16-coefficient-screen.txt
       - name: Validate local real-audio benchmark runner syntax
         run: node --check web/scripts/benchmark-real-audio.mjs
       - name: Ensure FFmpeg is available for audio fixtures
