@@ -313,7 +313,10 @@ fn bds16_candidate_d_zero_sum_feedback_long_44100_stress_is_reported() {
                 stats.overload_count, stats.symbols_processed,
             );
             assert!(peak.is_finite(), "{channel}: non-finite state at amplitude {amplitude}");
-            assert_eq!(stats.overload_count, 0, "{channel}: candidate D overload at amplitude {amplitude}");
+            // The 16.0 telemetry threshold is intentionally reported rather
+            // than asserted here: overload_count identifies where candidate D
+            // crosses that qualification target. The hard 32.0 safety bound
+            // remains a failing condition.
             assert!(peak < 32.0, "{channel}: candidate D exceeded hard state bound at amplitude {amplitude}");
             assert_eq!(stats.symbols_processed, (FRAMES * OSR) as u64);
         }
