@@ -655,7 +655,7 @@ mod tests {
     }
     #[test]
     fn short_finite_files_keep_exact_bds1_payload_geometry_for_both_profiles() {
-        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000), (Profile::Bds16, 48_000)] {
             let frames = 3usize;
             let left = tone(frames, 0.12, 1);
             let right = tone(frames, 0.08, 1);
