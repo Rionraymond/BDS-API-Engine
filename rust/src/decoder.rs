@@ -497,8 +497,8 @@ mod tests {
     }
 
     #[test]
-    fn decoder_emits_exact_frames_for_short_and_long_bds4_bds8_files() {
-        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+    fn decoder_emits_exact_frames_for_short_and_long_bds4_bds8_bds16_files() {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000), (Profile::Bds16, 48_000)] {
             for frames in [3usize, 257] {
                 let (bytes, _, _) = encoded(profile, rate, frames);
                 let mut decoder = BdsStreamDecoder::new(Cursor::new(bytes.clone())).unwrap();
