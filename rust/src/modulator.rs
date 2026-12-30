@@ -19,6 +19,14 @@ pub const BDS8_EF2_REFERENCE: ModulatorConfig = ModulatorConfig {
     name: "BDS8-EF2-B", osr: 64, feedback_1: 1.875, feedback_2: -0.875, state_limit: 16.0,
 };
 
+
+/// Provisional OSR128 candidate; coefficients require dedicated qualification.
+pub const BDS16_EF2_EXPERIMENTAL: ModulatorConfig = ModulatorConfig {
+    name: "BDS16-EF2-EXPERIMENTAL-A", osr: 128,
+    feedback_1: 1.875, feedback_2: -0.875, state_limit: 16.0,
+};
+
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum ModulatorError {
     UnsupportedOsr,
