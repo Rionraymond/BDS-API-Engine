@@ -7,7 +7,7 @@
 
 use crate::modulator::{
     ModulatorConfig, ModulatorError, ModulatorStats, TernaryModulator,
-    BDS4_EF2_REFERENCE, BDS8_EF2_REFERENCE, BDS16_EF2_EXPERIMENTAL_D,
+    BDS4_EF2_REFERENCE, BDS8_EF2_REFERENCE, BDS16_EF2_EXPERIMENTAL_B,
 };
 use crate::Profile;
 
@@ -334,7 +334,7 @@ impl ChannelEncoder {
         let config: ModulatorConfig = match profile {
             Profile::Bds4 => BDS4_EF2_REFERENCE,
             Profile::Bds8 => BDS8_EF2_REFERENCE,
-            Profile::Bds16 => BDS16_EF2_EXPERIMENTAL_D,
+            Profile::Bds16 => BDS16_EF2_EXPERIMENTAL_B,
         };
         let modulator = TernaryModulator::new(config)?;
         Ok(Self { interpolator, modulator, design })
