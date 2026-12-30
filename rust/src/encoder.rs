@@ -70,9 +70,12 @@ fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) 
     let design = dsp.interpolator_design();
     let filter = serde_json::json!({
         "design": "kaiser-windowed-sinc",
-        "revision": 2,
+        "revision": 3,
+        "passband_policy": "full_source_nyquist",
+        "source_nyquist_hz": design.input_sample_rate as f64 / 2.0,
         "source_cutoff_hz": design.source_cutoff_hz,
         "transition_hz": design.transition_hz,
+        "stopband_edge_hz": design.source_cutoff_hz + design.transition_hz,
         "attenuation_target_db": design.attenuation_target_db,
         "tap_count": design.taps.len(),
         "group_delay_output_samples": design.group_delay_output_samples
