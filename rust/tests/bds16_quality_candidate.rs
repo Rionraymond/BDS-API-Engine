@@ -7,9 +7,10 @@ use bds_core::dsp::{
 };
 use bds_core::modulator::{ModulatorConfig, TernaryModulator};
 
+const FRAMES: usize = 4096;
+
 fn render_and_measure(feedback_1: f64, feedback_2: f64, amplitude: f64, bin: usize) -> (f64, f64) {
     const OSR: usize = 128;
-    const FRAMES: usize = 4096;
     let input: Vec<f64> = (0..FRAMES)
         .map(|n| amplitude * (2.0 * std::f64::consts::PI * bin as f64 * n as f64
             / FRAMES as f64).sin())
