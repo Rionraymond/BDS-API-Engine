@@ -12,6 +12,8 @@ Status: **experimental / validation in progress**
 - Added BDS16 recognition to the browser BDS1 header parser.
 - Kept the BDS1 v1 44-byte header and Radix-3 payload layout unchanged.
 - Added initial OSR128 stress, encoder/decoder round-trip and browser-header regression tests.
+- Added a deterministic 1,048,576-symbol multi-level/noise/transient stress test across five EF2 coefficient candidates.
+- Added a 262,144-symbol frequency sweep test for the provisional BDS16 candidate.
 
 ## Profile selection
 
@@ -34,6 +36,8 @@ The current BDS16 modulator uses the BDS8 EF2 feedback coefficients as a **provi
 | BDS16 encoder/decoder exact-frame round trip | Pending CI |
 | BDS16 PCM rate matrix (44.1 kHz–1.536 MHz) | Added; pending CI |
 | Five-point BDS16 EF2 coefficient state-margin sweep | Added; pending CI |
+| 1,048,576-symbol multi-level/transient stability stress | Added; pending CI |
+| 262,144-symbol frequency sweep stability | Added; pending CI |
 | BDS16 modulator chunk-boundary invariance | Added; pending CI |
 | BDS16 DSF DSD64–DSD512 matrix | Added; pending CI |
 | Manual/automatic DSF profile selector | Implemented; pending CI |
