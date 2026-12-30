@@ -49,13 +49,37 @@ jobs:
       - name: Run player and FLAC integration tests
         working-directory: web
         run: npm test
-      - name: Run BDS16 real-audio benchmark smoke test
+      - name: Run BDS16 multi-signal and sample-rate benchmark suite
         working-directory: web
         run: |
-          mkdir -p /tmp/bds16-benchmark-fixture /tmp/bds16-benchmark-results
-          ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc=0.2*sin(2*PI*440*t)|0.2*sin(2*PI*660*t):s=48000:d=4" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y /tmp/bds16-benchmark-fixture/stereo-tone.flac
-          node scripts/benchmark-real-audio.mjs /tmp/bds16-benchmark-results /tmp/bds16-benchmark-fixture/stereo-tone.flac
-          test -s /tmp/bds16-benchmark-results/BDS16-real-audio-benchmark.json
+          set -euo pipefail
+          fixture=/tmp/bds16-benchmark-fixture
+          results=/tmp/bds16-benchmark-results
+          mkdir -p "$fixture" "$results"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc=0.2*sin(2*PI*440*t)|0.2*sin(2*PI*660*t):s=48000:d=4" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/stereo-tone-48k.flac"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "anoisesrc=color=pink:amplitude=0.15:duration=3:sample_rate=44100" -ac 1 -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/pink-noise-mono-44k.flac"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc=0.82*sin(2*PI*997*t)|0.78*sin(2*PI*1301*t):s=96000:d=3" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/hot-multitone-96k.flac"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "anullsrc=r=192000:cl=stereo:d=2" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/digital-silence-192k.flac"
+          ffmpeg -hide_banner -loglevel error -f lavfi -i "aevalsrc=if(lt(mod(t\\,1)\\,0.001)\\,0.7\\,0)|if(lt(mod(t\\,1)\\,0.001)\\,-0.7\\,0):s=48000:d=3" -c:a flac -sample_fmt s32 -bits_per_raw_sample 24 -y "$fixture/transient-stereo-48k.flac"
+          node scripts/benchmark-real-audio.mjs "$results" "$fixture/stereo-tone-48k.flac" "$fixture/pink-noise-mono-44k.flac" "$fixture/hot-multitone-96k.flac" "$fixture/digital-silence-192k.flac" "$fixture/transient-stereo-48k.flac"
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (report.results.length !== 5) throw new Error("Expected five benchmark cases");
+            for (const result of report.results) {
+              if (result.frames_in !== result.frames_flac_decoded || result.round_trip.frames !== result.frames_in) {
+                throw new Error("Frame accounting mismatch: " + result.file);
+              }
+              for (const key of ["error_rms", "error_peak", "decoded_peak"]) {
+                if (!Number.isFinite(result.round_trip[key])) throw new Error("Invalid " + key + " for " + result.file);
+              }
+              if (result.encoder_stats.left.overload_count < 0 || result.encoder_stats.right.overload_count < 0) {
+                throw new Error("Invalid overload count for " + result.file);
+              }
+              console.log(result.file, "SNR:", result.round_trip.snr_db, "dB", "error RMS:", result.round_trip.error_rms,
+                "overloads L/R:", result.encoder_stats.left.overload_count, result.encoder_stats.right.overload_count);
+            }
+          ' "$results/BDS16-real-audio-benchmark.json"
       - name: Build player
         working-directory: web
         run: npm run build:web
