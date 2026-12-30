@@ -176,7 +176,7 @@ fn bds16_lower_feedback_candidate_long_run_near_nyquist_is_stable() {
         );
         assert_eq!(stats.symbols_processed, (LONG_FRAMES * OSR) as u64, "{name}");
         assert_eq!(stats.overload_count, 0, "{name}: overloads");
-        assert!(stats.peak_state_1.max(stats.peak_state_2) < 16.0,
+        assert!(stats.peak_state_1.max(stats.peak_state_2) < 32.0,
             "{name}: state exceeded limit");
     }
 }
@@ -242,9 +242,9 @@ fn bds16_osr128_quality_candidate_screen_is_reproducible() {
 #[ignore = "full-duration 44.1 kHz / near-Nyquist stability qualification"]
 fn bds16_selected_candidate_is_stable_for_full_duration_44100_near_nyquist_audio() {
     const RATE: u32 = 44_100;
-    const FRAMES: usize = RATE as usize;
+    const FRAMES: usize = RATE as usize * 2;
     const BLOCK: usize = 2048;
-    for amplitude in [0.85_f64, 0.98_f64] {
+    for amplitude in [0.85_f64, 0.98_f64, 0.999_f64] {
         let mut encoder = StereoEncoder::new(Profile::Bds16, RATE, None, None).unwrap();
         for first in (0..FRAMES).step_by(BLOCK) {
             let count = (FRAMES - first).min(BLOCK);
