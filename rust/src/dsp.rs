@@ -334,7 +334,7 @@ impl ChannelEncoder {
         let config: ModulatorConfig = match profile {
             Profile::Bds4 => BDS4_EF2_REFERENCE,
             Profile::Bds8 => BDS8_EF2_REFERENCE,
-            Profile::Bds16 => BDS16_EF2_EXPERIMENTAL,
+            Profile::Bds16 => BDS16_EF1_EXPERIMENTAL,
         };
         let modulator = TernaryModulator::new(config)?;
         Ok(Self { interpolator, modulator, design })
