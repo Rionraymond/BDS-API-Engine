@@ -468,7 +468,7 @@ async function benchmark(path) {
       }
     }
     if (decodedFrames !== frames) {
-      throw new Error(\`Source frame mismatch: expected \${frames}, got \${decodedFrames}\`);
+      throw new Error(`Source frame mismatch: expected \${frames}, got \${decodedFrames}`);
     }
     // Include the final DSP drain in the encoder telemetry.
     const dspTail = encoder.flush_dsp();
