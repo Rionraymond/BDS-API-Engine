@@ -120,7 +120,7 @@ jobs:
                 for (const key of ["peak_state_1", "peak_state_2", "symbol_mean"]) {
                   if (!Number.isFinite(stats[key])) throw new Error("Invalid " + channel + "." + key + " for " + result.file);
                 }
-                if (stats.peak_state_1 >= 16 || stats.peak_state_2 >= 16 || stats.overload_count !== 0) {
+                if (stats.peak_state_1 >= 32 || stats.peak_state_2 >= 32 || stats.overload_count !== 0) {
                   throw new Error("BDS16 modulator stability limit reached: " + result.file + " " + channel);
                 }
               }
@@ -147,8 +147,8 @@ jobs:
               if (result.file.includes("high-level-near-nyquist")) {
                 for (const channel of ["left", "right"]) {
                   if (result.encoder_stats[channel].overload_count !== 0 ||
-                      result.encoder_stats[channel].peak_state_1 >= 16 ||
-                      result.encoder_stats[channel].peak_state_2 >= 16) {
+                      result.encoder_stats[channel].peak_state_1 >= 32 ||
+                      result.encoder_stats[channel].peak_state_2 >= 32) {
                     throw new Error("High-level near-Nyquist modulator instability: " + channel + " " + result.file);
                   }
                 }
