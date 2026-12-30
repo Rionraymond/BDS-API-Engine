@@ -33,6 +33,8 @@ The current BDS16 modulator uses the BDS8 EF2 feedback coefficients as a **provi
 | Web application build | Pending CI |
 | BDS16 encoder/decoder exact-frame round trip | Pending CI |
 | BDS16 PCM rate matrix (44.1 kHz–1.536 MHz) | Added; pending CI |
+| Five-point BDS16 EF2 coefficient state-margin sweep | Added; pending CI |
+| BDS16 modulator chunk-boundary invariance | Added; pending CI |
 | BDS16 DSF DSD64–DSD512 matrix | Added; pending CI |
 | Manual/automatic DSF profile selector | Implemented; pending CI |
 | Physical Windows playback | Not yet tested |
