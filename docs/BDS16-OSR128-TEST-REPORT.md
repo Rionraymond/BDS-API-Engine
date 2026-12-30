@@ -9,9 +9,9 @@ Status: **experimental; automated validation passed; device/audio-quality qualif
 - Exposed BDS16 in the browser converter for WAV PCM, FLAC/Ogg FLAC, and DSF-derived PCM inputs.
 - Added profile selection to the DSF WASM block encoder, preserving the existing BDS8 default for native callers using the legacy Rust constructor.
 - Added BDS16 coverage for PCM rates from 44.1 kHz through 1.536 MHz, plus DSD64/128/256/512-derived PCM mappings.
-- Added BDS16 recognition to the browser BDS1 header parser.
+- Added BDS16 recognition to the browser BDS1 header parser and playback-integrity geometry validators.
 - Kept the BDS1 v1 44-byte header and Radix-3 payload layout unchanged.
-- Added encoder/decoder round-trip, rate-matrix, DSF-mapping, browser-header, coefficient-sweep, long-duration stress, frequency-sweep and chunk-boundary tests.
+- Added encoder/decoder round-trip, rate-matrix, DSF-mapping, browser-header, coefficient-sweep, long-duration stress, frequency-sweep, chunk-boundary and playback-integrity geometry tests.
 - Inspected the Windows CI artifact ZIP: it contains the portable launcher, PowerShell localhost server, player/converter HTML, JS/CSS bundles, encoder worker and WASM module.
 
 ## Profile selection
@@ -20,15 +20,22 @@ Status: **experimental; automated validation passed; device/audio-quality qualif
 - Automatic: BDS4 below 192 kHz; BDS8 from 192 kHz to below 384 kHz; BDS16 from 384 kHz.
 - DSF conversion honors manual profile selection. Automatic DSF mapping selects BDS8 for DSD64-derived 192 kHz PCM and BDS16 for DSD128/256/512-derived 384 kHz, 768 kHz and 1.536 MHz PCM.
 
+## Playback-integrity regression and fix
+
+The reported `Invalid BDS1 playback integrity geometry` error was caused by two browser-side geometry validators that accepted only OSR32 and OSR64. Valid BDS16 OSR128 files were rejected before normal playback validation could proceed. Both allowlists now include OSR128, and dedicated regression tests cover the BDS16 geometry and streaming payload integrity path (CRC and padding).
+
+- CI run: `52745277487`
+- Commit: `31654e7487e6ef70acd56b4d6df1f22c9e3956cc`
+- Result: **success**; all workflow steps completed.
+- Artifact: `BDS-Player-Windows`, ID `18237937865`; downloaded and inspected, including the nested ZIP and bundled OSR128 player/encoder references.
+
 ## Important qualification note
 
 The current BDS16 modulator uses the BDS8 EF2 feedback coefficients as a **provisional experimental starting point**. This is not a newly optimized OSR128 modulator and does not establish better fidelity. Stability tests passed for the tested deterministic inputs, but this does not prove stability for every possible input or establish audio quality. Dedicated coefficient optimization and objective audio-quality comparison are still required before BDS16 can be called production-ready.
 
 ## Automated test record
 
-Latest workflow: `52742626661`  
-Commit: `e3b08364e39ac96aa4bce0ea7484263decaa6678`  
-Result: **success** (all workflow steps completed).
+Previous detailed test-count checkpoint: workflow `52742626661`, commit `e3b08364e39ac96aa4bce0ea7484263decaa6678`.
 
 | Check | Result |
 |---|---|
@@ -42,8 +49,9 @@ Result: **success** (all workflow steps completed).
 | BDS16 modulator chunk-boundary invariance | Passed in Rust suite |
 | BDS16 DSF DSD64–DSD512 matrix | Passed in Rust suite |
 | Browser parser and player/FLAC integration tests | Passed in browser suite |
-| WASM preparation/build and Vite production build | Passed |
-| Portable Windows ZIP assembly and artifact upload | Passed; artifact ID `18237064191` |
+| New OSR128 playback-integrity geometry regression tests | Passed in CI run `52745277487` |
+| WASM preparation/build and Vite production build | Passed in CI |
+| Portable Windows ZIP assembly and artifact upload | Passed; latest artifact ID `18237937865` |
 | Extracted package contents inspection | Passed; expected launcher, server, web pages, bundles, worker and WASM present |
 | Physical Windows playback on user hardware | Not yet tested |
 | Objective BDS4/BDS8/BDS16 audio-quality comparison | Not yet tested |
