@@ -337,6 +337,69 @@ mod tests {
     }
 
     #[test]
+    fn bds16_long_run_stability_matrix_has_no_state_overload() {
+        const N: usize = 262_144;
+        let mut cases: Vec<(&str, Vec<f64>)> = Vec::new();
+        cases.push(("silence", vec![0.0; N]));
+        cases.push(("positive_dc", vec![0.0001; N]));
+        cases.push(("negative_dc", vec![-0.0001; N]));
+        cases.push(("positive_near_full_scale", vec![0.98; N]));
+        cases.push(("negative_near_full_scale", vec![-0.98; N]));
+        cases.push(("near_nyquist_alternating", (0..N)
+            .map(|i| if i % 2 == 0 { 0.98 } else { -0.98 }).collect()));
+        cases.push(("near_nyquist_sine", (0..N)
+            .map(|i| 0.95 * (std::f64::consts::PI * 0.98 * i as f64).sin()).collect()));
+        let mut impulses = vec![0.0; N];
+        for i in (0..N).step_by(8192) {
+            impulses[i] = if (i / 8192) % 2 == 0 { 0.98 } else { -0.98 };
+        }
+        cases.push(("alternating_transients", impulses));
+        let mut random_state = 0x9e37_79b9_7f4a_7c15u64;
+        let noise: Vec<f64> = (0..N).map(|_| {
+            random_state = random_state.wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            let unit = ((random_state >> 40) as f64) / ((1u64 << 24) as f64);
+            (unit * 1.9) - 0.95
+        }).collect();
+        cases.push(("deterministic_white_noise", noise));
+
+        for (name, input) in cases {
+            let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL).unwrap();
+            for (block_index, block) in input.chunks(1024).enumerate() {
+                let symbols = modulator.process(block)
+                    .unwrap_or_else(|error| panic!("{name}, block {block_index}: {error}"));
+                assert_eq!(symbols.len(), block.len(), "{name}, block {block_index}");
+                assert!(symbols.iter().all(|symbol| (-1..=1).contains(symbol)), "{name}");
+                let (state_1, state_2) = modulator.states();
+                assert!(state_1.is_finite() && state_2.is_finite(), "{name}: non-finite state");
+                assert!(state_1.abs() < BDS16_EF2_EXPERIMENTAL.state_limit, "{name}: state_1={state_1}");
+                assert!(state_2.abs() < BDS16_EF2_EXPERIMENTAL.state_limit, "{name}: state_2={state_2}");
+            }
+            let stats = modulator.stats();
+            assert_eq!(stats.symbols_processed, N as u64, "{name}: symbol count");
+            assert_eq!(stats.overload_count, 0, "{name}: overload count");
+            assert!(stats.peak_state_1.is_finite() && stats.peak_state_2.is_finite(), "{name}");
+            assert!(stats.peak_state_1 < BDS16_EF2_EXPERIMENTAL.state_limit, "{name}: peak state 1");
+            assert!(stats.peak_state_2 < BDS16_EF2_EXPERIMENTAL.state_limit, "{name}: peak state 2");
+        }
+    }
+
+    #[test]
+    fn bds16_dc_symbol_balance_tracks_small_constant_offsets() {
+        const N: usize = 262_144;
+        for dc in [-0.01, -0.001, -0.0001, 0.0001, 0.001, 0.01] {
+            let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL).unwrap();
+            for block in vec![dc; N].chunks(4096) {
+                modulator.process(block).unwrap();
+            }
+            let measured = modulator.stats().symbol_mean();
+            assert!((measured - dc).abs() < 2e-5,
+                "input DC={dc}, symbol mean={measured}");
+            assert_eq!(modulator.stats().overload_count, 0);
+        }
+    }
+
+    #[test]
     fn chunked_processing_matches_contiguous_processing() {
         let input: Vec<f64> = (0..4096).map(|i| 0.2 * (i as f64 * 0.013).sin()).collect();
         let mut whole = TernaryModulator::new(BDS4_EF2_REFERENCE).unwrap();
