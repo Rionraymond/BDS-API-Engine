@@ -1,4 +1,4 @@
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, rmSync, writeFileSync, writeSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { FLACDecoder } from "@wasm-audio-decoders/flac";
 import init, { WasmBdsStreamEncoder, WasmBdsBlockDecoder } from "../pkg/bds_core.js";
