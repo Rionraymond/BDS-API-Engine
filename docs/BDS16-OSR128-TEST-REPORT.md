@@ -1,6 +1,6 @@
 # BDS16 OSR128 Validation Report
 
-Status: **experimental; automated validation passed; device/audio-quality qualification remains open**
+Status: **experimental; automated validation and basic user-device playback passed; extended device/audio-quality qualification remains open**
 
 ## Implemented scope
 
@@ -25,9 +25,10 @@ Status: **experimental; automated validation passed; device/audio-quality qualif
 The reported `Invalid BDS1 playback integrity geometry` error was caused by two browser-side geometry validators that accepted only OSR32 and OSR64. Valid BDS16 OSR128 files were rejected before normal playback validation could proceed. Both allowlists now include OSR128, and dedicated regression tests cover the BDS16 geometry and streaming payload integrity path (CRC and padding).
 
 - CI run: `52745277487`
-- Commit: `31654e7487e6ef70acd56b4d6df1f22c9e3956cc`
+- Fix commit: `31654e7487e6ef70acd56b4d6df1f22c9e3956cc`
 - Result: **success**; all workflow steps completed.
 - Artifact: `BDS-Player-Windows`, ID `18237937865`; downloaded and inspected, including the nested ZIP and bundled OSR128 player/encoder references.
+- **User-device playback:** user tested the updated Windows package and confirmed the previously failing BDS16 file now plays successfully. This validates the reported regression fix on the user's Windows setup.
 
 ## Important qualification note
 
@@ -51,10 +52,20 @@ Previous detailed test-count checkpoint: workflow `52742626661`, commit `e3b0836
 | Browser parser and player/FLAC integration tests | Passed in browser suite |
 | New OSR128 playback-integrity geometry regression tests | Passed in CI run `52745277487` |
 | WASM preparation/build and Vite production build | Passed in CI |
-| Portable Windows ZIP assembly and artifact upload | Passed; latest artifact ID `18237937865` |
+| Portable Windows ZIP assembly and artifact upload | Passed; artifact ID `18237937865` |
 | Extracted package contents inspection | Passed; expected launcher, server, web pages, bundles, worker and WASM present |
-| Physical Windows playback on user hardware | Not yet tested |
+| Basic BDS16 playback on user's Windows setup | **User-confirmed passed** |
+| Long-duration playback/device memory stress | Not yet tested |
+| Cross-browser behavior | Not yet tested |
 | Objective BDS4/BDS8/BDS16 audio-quality comparison | Not yet tested |
+
+## Next engineering phase
+
+1. Keep the current BDS16 coefficients as the known working experimental baseline.
+2. Develop separate OSR128 coefficient candidates and evaluate them against the baseline with reproducible tests.
+3. Measure stability, overload behavior, in-band reconstruction error/noise, spectral behavior and transient response across multiple input classes and amplitudes.
+4. Do not promote any candidate solely because it survives stress tests. Require measurable signal-quality improvement and no regression in the existing supported rate matrix.
+5. Preserve BDS4/BDS8 behavior and BDS1 v1 header/payload compatibility.
 
 ## Acceptance criteria and boundaries
 
@@ -63,5 +74,5 @@ Previous detailed test-count checkpoint: workflow `52742626661`, commit `e3b0836
 3. Existing BDS4/BDS8 regression coverage remains green.
 4. Deterministic modulator stress tests show no overload or non-finite state for tested inputs.
 5. Browser integration tests, WASM build, production build and package assembly pass.
-6. Real Windows playback, long-duration device stress, cross-browser behavior and objective audio-quality qualification remain outstanding.
+6. Basic user-device playback regression is confirmed fixed; extended device, browser and audio-quality qualification remain outstanding.
 7. No bit-perfect, transparent-output or fidelity-superiority claim is made.
