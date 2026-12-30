@@ -317,6 +317,26 @@ mod tests {
     }
 
     #[test]
+    fn bds16_osr128_candidate_remains_finite_under_stress() {
+        let input: Vec<f64> = (0..131_072)
+            .map(|i| 0.72 * (i as f64 * 0.00073).sin()
+                + 0.11 * (i as f64 * 0.017).sin())
+            .collect();
+        let mut modulator = TernaryModulator::new(BDS16_EF2_EXPERIMENTAL).unwrap();
+        for block in input.chunks(1024) {
+            let symbols = modulator.process(block).unwrap();
+            assert_eq!(symbols.len(), block.len());
+            assert!(symbols.iter().all(|symbol| (-1..=1).contains(symbol)));
+            let (state_1, state_2) = modulator.states();
+            assert!(state_1.is_finite() && state_2.is_finite());
+            assert!(state_1.abs() <= BDS16_EF2_EXPERIMENTAL.state_limit);
+            assert!(state_2.abs() <= BDS16_EF2_EXPERIMENTAL.state_limit);
+        }
+        assert_eq!(modulator.stats().symbols_processed, input.len() as u64);
+        assert_eq!(modulator.stats().overload_count, 0);
+    }
+
+    #[test]
     fn chunked_processing_matches_contiguous_processing() {
         let input: Vec<f64> = (0..4096).map(|i| 0.2 * (i as f64 * 0.013).sin()).collect();
         let mut whole = TernaryModulator::new(BDS4_EF2_REFERENCE).unwrap();
