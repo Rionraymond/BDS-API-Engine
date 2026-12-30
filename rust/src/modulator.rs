@@ -20,17 +20,18 @@ pub const BDS8_EF2_REFERENCE: ModulatorConfig = ModulatorConfig {
 };
 
 
-/// Experimental OSR128 first-order candidate C.
+/// Experimental OSR128 second-order candidate D.
 ///
-/// Candidate C (0.8 / 0.0) is being evaluated as a stability-first alternative.
-/// The 44.1 kHz full-duration near-Nyquist matrix remained below the 16.0 state
-/// target through 0.999 input amplitude. Its aggregate coefficient-screen SNR
-/// is slightly lower than second-order candidates, while its worst-case
-/// near-Nyquist SNR was better. This is a provisional experiment, not a
-/// production-quality or fidelity-superiority claim.
+/// Candidate D (0.0 / 1.0) preserves a zero at DC in the linearized
+/// error-feedback model and showed lower state peaks than candidate B in
+/// the full-rate near-Nyquist amplitude sweep. Its aggregate SNR was within
+/// measurement-level differences of candidate B, though high-band noise
+/// shaping remains a tradeoff. Keep BDS16 experimental pending real-audio
+/// comparison; state_limit=32 is a hard bound, while 16 remains a reported
+/// qualification target.
 pub const BDS16_EF2_EXPERIMENTAL_B: ModulatorConfig = ModulatorConfig {
-    name: "BDS16-EF1-EXPERIMENTAL-C", osr: 128,
-    feedback_1: 0.8, feedback_2: 0.0, state_limit: 16.0,
+    name: "BDS16-EF2-EXPERIMENTAL-D", osr: 128,
+    feedback_1: 0.0, feedback_2: 1.0, state_limit: 32.0,
 };
 
 #[derive(Debug, Clone, PartialEq)]
