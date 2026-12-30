@@ -169,7 +169,7 @@ jobs:
             if (coherent.length !== 27) throw new Error("Expected 27 coherent single-tone measurements");
             const nearNyquistWarnings = [];
             for (const result of coherent) {
-              const match = result.file.match(/^coherent-tone-bin-(\\d+)-amp-(\\d+)\\.wav$/);
+              const match = result.file.match(/^coherent-tone-bin-(\d+)-amp-(\d+)\.wav$/);
               const response = result.round_trip.coherent_tone_response;
               if (!match || !response || response.bin !== Number(match[1]) ||
                   !Number.isFinite(response.gain_db) || !Number.isFinite(response.phase_degrees)) {
