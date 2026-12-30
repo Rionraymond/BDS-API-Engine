@@ -56,3 +56,10 @@ Active branch: feature/bds16-osr128
 3. Investigate near-Nyquist reconstruction error and decoded peaks above 0 dBFS; retain BDS16 as experimental until quality is improved and measured.
 4. Verify cover-art display and BDS16 status on the user's Windows browser with the latest ZIP; then perform long-duration playback and cross-browser checks.
 5. Preserve BDS4/BDS8 behavior and BDS1 v1 header/payload compatibility. Do not merge PR #2 until acceptance criteria are met.
+
+
+## Final code revalidation note — 2026-12-30
+
+- Full CI run `52774457073` passed with the release-mode coefficient screen, FFmpeg integration, cover-art round-trip, offline benchmark kit, seven-signal benchmark and Windows packaging.
+- A polyphase interpolation SIMD-accumulator experiment was measured against the previous ordered accumulator: the one-second smoke benchmark changed from 4.25 s to 4.22 s with identical SNR, so there was no meaningful throughput gain. The experiment was reverted in commit `d88bcce1211acc7cd2a737f95257187365c3dcb9` to preserve ordered accumulation semantics. Final revalidation is running as Actions run `52775018742`.
+- The quality-candidate CI screen now runs in Cargo release mode, matching the optimized production path and reducing test runtime.
