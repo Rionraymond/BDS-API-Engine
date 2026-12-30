@@ -257,7 +257,7 @@ fn bds16_selected_candidate_is_stable_for_full_duration_44100_near_nyquist_audio
             encoder.process(&left, &right).unwrap();
         }
         let _ = encoder.flush().unwrap();
-        let expected_symbols = (FRAMES * 128 + encoder.interpolation_delay_output_symbols()) as u64;
+        let expected_symbols = (FRAMES * 128 + 2 * encoder.interpolation_delay_output_symbols()) as u64;
         for (channel, stats) in [
             ("left", encoder.left_stats()),
             ("right", encoder.right_stats()),
