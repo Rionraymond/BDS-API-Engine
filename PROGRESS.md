@@ -33,3 +33,26 @@ Active branch: feature/bds16-osr128
 - No candidate shows a material SNR gain. Higher candidates increase peak internal state, so the baseline coefficients remain in production. No fidelity-improvement claim is made.
 - Full workflow passed: Rust tests (89 + 4 + 1 + 9), player/FLAC integration, production build, Windows package assembly and artifact upload.
 - Remaining qualification: dedicated filter optimization, wider real-audio/objective quality comparison, long-duration playback/device memory stress and cross-browser/device checks. Automated CI cannot replace listening/physical-device qualification.
+
+
+## Latest validation checkpoint — FFmpeg, embedded cover art, and BDS16 real-audio qualification (2026-12-30)
+
+- CI run `52771631322` passed for commit `5354e93fce4a864e77e6554ce6299996334ff275`. Rust tests (92), the four ignored OSR128 quality/stability qualification tests, format/integration tests (9), player/FLAC tests, WASM/Vite build, Windows ZIP assembly and artifact uploads all passed.
+- FFmpeg is now explicitly installed/verified before FLAC integration tests; the previous `spawnSync ffmpeg ENOENT` failure is resolved.
+- Added a FLAC-with-embedded-picture integration fixture. The test verifies FLAC PICTURE metadata survives FLAC → BDS1 metadata conversion. The player reads `metadata.album_art`, displays supported JPEG/PNG/WebP/GIF/AVIF images, falls back to the disc graphic, clears stale artwork on track/queue changes, and guards against late image-load events. The playback status now labels OSR128 as BDS16.
+- Fixed signed full-scale FLAC decoder rounding: the decoder can return `-1.0000305` for the minimum signed 16-bit sample. The downmix path now clamps only out-of-range decoder samples to [-1, 1], while leaving already-valid sample buffers unchanged. A regression test covers stereo and mono inputs.
+- Current BDS16 experimental profile: EF2 candidate B, feedback 0.25 / 0.75, state guard 32.0. A two-second 44.1 kHz near-Nyquist stress matrix at amplitudes 0.85, 0.98 and 0.999 passed without overload; maximum observed state was 28.83. This is a bounded-state result for the tested matrix, not a universal stability proof.
+- Seven-signal synthetic benchmark passed: stereo tone 43.12 dB SNR, pink noise 23.71 dB, hot multitone 54.15 dB, near-Nyquist multitone 7.69 dB, high-level near-Nyquist 5.98 dB, digital silence exact zero, transient 33.39 dB. Near-Nyquist quality remains a clear limitation; BDS16 is still experimental and no fidelity-superiority claim is made.
+- Recovered three of the four previously supplied FLAC files from the Library. Five-second loudest-window excerpts were round-tripped locally with SNR: AISURU YOUNI 41.25 dB, Beyond Dimension 46.65 dB, and Kotonoha 46.70 dB. All three had zero encoder overloads and very small added DC. The AISURU excerpt retained its JPEG cover art in BDS1 metadata. These are five-second excerpts, not full-track qualification; the Aitakatta 2026 FLAC was not present in the accessible Library.
+- The Beyond Dimension 16-bit source exposed the full-scale decoder-rounding issue; after the clamp fix it encoded successfully. Its decoded sample peak reached 1.019 due to reconstruction overshoot, so playback headroom and peak behavior still warrant attention.
+- Added an offline benchmark kit artifact so longer FLAC/WAV tests can run locally without rebuilding Rust/WASM or installing npm dependencies (Node.js 20+ still required). The kit smoke test passed.
+- Artifacts from run `52771631322`: Windows package `18249881905`, benchmark kit `18250615114`, synthetic quality report `18250406450`.
+- A 30-second local excerpt run exceeded the five-minute execution window; performance optimization of the OSR128 conversion path remains outstanding. A browser UI smoke test could not be completed here because the browser runtime blocked localhost navigation, so it is not counted as a visual browser pass. The Windows ZIP is available for device-side verification.
+
+## Next engineering phase
+
+1. Run the new offline benchmark kit on longer sections or full source tracks, including the missing Aitakatta file if it becomes available.
+2. Profile and optimize OSR128 interpolation/encoding throughput without weakening passband or stopband requirements.
+3. Investigate near-Nyquist reconstruction error and decoded peaks above 0 dBFS; retain BDS16 as experimental until quality is improved and measured.
+4. Verify cover-art display and BDS16 status on the user's Windows browser with the latest ZIP; then perform long-duration playback and cross-browser checks.
+5. Preserve BDS4/BDS8 behavior and BDS1 v1 header/payload compatibility. Do not merge PR #2 until acceptance criteria are met.
