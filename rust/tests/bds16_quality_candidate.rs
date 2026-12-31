@@ -126,6 +126,10 @@ fn bds16_44k_high_level_near_nyquist_feedback_grid_is_reported() {
         let (snr, peak, overloads) = render_44k_high_band_candidate(a1, a2);
         assert!(snr.is_finite() && peak.is_finite(), "{name}: non-finite metric");
         if overloads == 0 && peak < 16.0 { stable += 1; }
+        if name == "first-1.00-integrator" {
+            assert!(overloads > 0 || peak >= 16.0,
+                "unity first-order candidate unexpectedly passed the near-Nyquist state screen; require full qualification before considering promotion");
+        }
         eprintln!(
             "BDS16_44K1_975NYQUIST candidate={name} a1={a1:.3} a2={a2:.3} peak_state={peak:.6} overloads={overloads} reconstructed_snr_db={snr:.3}"
         );
