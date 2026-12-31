@@ -401,12 +401,55 @@ fn bds16_near_nyquist_stage_isolation_is_reported() {
     let decoded_amp = 2.0 * decoded_real.hypot(decoded_imag) / count as f64;
     let end_to_end_gain_db = 20.0 * (decoded_amp / source_amp).log10();
 
+    // Research-only anti-alias candidate: keep the PCM passband through
+    // 0.91*Nyquist and complete the transition by source Nyquist. This is
+    // intentionally separate from the interpolation design (whose transition
+    // belongs above Nyquist for image rejection). It tests whether out-of-band
+    // shaped quantization noise aliases into the decoded audio band.
+    let nyquist = RATE / 2.0;
+    let reconstruction_design = design_interpolator_for_rate(
+        OSR, RATE as u32, Some(nyquist * 0.91), Some(nyquist * 0.09), 80.0,
+    ).unwrap();
+    let mut anti_alias_reconstructor =
+        TernaryReconstructor::new(&reconstruction_design).unwrap();
+    let mut anti_alias_decoded =
+        anti_alias_reconstructor.process(&symbols).unwrap().samples;
+    anti_alias_decoded.extend(anti_alias_reconstructor.flush().unwrap().samples);
+    let anti_alias_delay = (
+        (design.group_delay_output_samples
+            + reconstruction_design.group_delay_output_samples) / OSR as f64
+    ).round() as usize;
+    let mut aa_real = 0.0;
+    let mut aa_imag = 0.0;
+    for n in margin..FRAMES - margin {
+        let phase = 2.0 * std::f64::consts::PI * FREQUENCY * n as f64 / RATE;
+        aa_real += anti_alias_decoded[anti_alias_delay + n] * phase.cos();
+        aa_imag += anti_alias_decoded[anti_alias_delay + n] * phase.sin();
+    }
+    let anti_alias_amp = 2.0 * aa_real.hypot(aa_imag) / count as f64;
+    let anti_alias_gain_db = 20.0 * (anti_alias_amp / source_amp).log10();
+
+    let fir_response = |frequency_hz: f64| {
+        let omega = 2.0 * std::f64::consts::PI * frequency_hz
+            / (RATE * OSR as f64);
+        let (mut real, mut imag) = (0.0, 0.0);
+        for (index, tap) in reconstruction_design.taps.iter().enumerate() {
+            let phase = omega * index as f64;
+            real += (tap / OSR as f64) * phase.cos();
+            imag -= (tap / OSR as f64) * phase.sin();
+        }
+        20.0 * real.hypot(imag).log10()
+    };
+    let passband_90_db = fir_response(nyquist * 0.90);
+    let stopband_105_db = fir_response(nyquist * 1.05);
+
     eprintln!(
-        "BDS16_STAGE_ISOLATION frequency_hz={FREQUENCY:.1} source_amp={source_amp:.6} interpolated_amp={interpolated_amplitude:.6} symbol_fundamental={symbol_fundamental:.6} modulator_gain_db={:.4} reconstruction_fir_gain_db={:.4} decoded_amp={decoded_amp:.6} end_to_end_gain_db={end_to_end_gain_db:.4} peak_state={:.6} overloads={}",
+        "BDS16_STAGE_ISOLATION frequency_hz={FREQUENCY:.1} source_amp={source_amp:.6} interpolated_amp={interpolated_amplitude:.6} symbol_fundamental={symbol_fundamental:.6} modulator_gain_db={:.4} reconstruction_fir_gain_db={:.4} decoded_amp={decoded_amp:.6} end_to_end_gain_db={end_to_end_gain_db:.4} peak_state={:.6} overloads={} aa_candidate_taps={} aa_passband_90db={passband_90_db:.4} aa_stopband_105db={stopband_105_db:.4} aa_decoded_amp={anti_alias_amp:.6} aa_end_to_end_gain_db={anti_alias_gain_db:.4}",
         20.0 * (symbol_fundamental / interpolated_amplitude).log10(),
         20.0 * fir_gain.log10(),
         modulator.stats().peak_state_1.max(modulator.stats().peak_state_2),
         modulator.stats().overload_count,
+        reconstruction_design.taps.len(),
     );
     assert!(interpolated_amplitude.is_finite() && symbol_fundamental.is_finite());
     assert!(fir_gain.is_finite() && (fir_gain - 1.0).abs() < 0.01,
