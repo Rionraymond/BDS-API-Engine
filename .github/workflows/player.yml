@@ -44,7 +44,7 @@ jobs:
         run: |
           set -o pipefail
           cargo test --release --manifest-path rust/Cargo.toml --test bds16_quality_candidate bds16_near_nyquist_stage_isolation_is_reported -- --ignored --nocapture | tee /tmp/bds16-stage-isolation.txt
-      - name: Run BDS16 seven-stage decimator research benchmark
+      - name: Run BDS16 8x8x2 multistage decimator response sweep
         run: |
           set -o pipefail
           cargo test --release --manifest-path rust/Cargo.toml --test bds16_multistage_decimator_research -- --ignored --nocapture | tee /tmp/bds16-multistage-decimator.txt
