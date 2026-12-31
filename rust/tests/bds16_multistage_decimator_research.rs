@@ -1,6 +1,6 @@
-//! Research-only seven-stage decimator for BDS16 OSR128.
-//! Each stage halves the rate; every stage preserves the final PCM passband
-//! through 0.99*Nyquist and rejects from that stage's post-decimation Nyquist.
+//! Research-only 8x8x2 multistage decimator for BDS16 OSR128.
+//! Each stage preserves the final PCM passband through 0.99*Nyquist and
+//! rejects from that stage's post-decimation Nyquist.
 //! This is an offline candidate, not wired into production.
 
 use bds_core::dsp::{design_interpolator_for_rate, PolyphaseInterpolator};
@@ -51,24 +51,6 @@ fn design_stage(sample_rate: f64, pass_hz: f64, stop_hz: f64, attenuation_db: f6
     taps
 }
 
-fn decimate_by_two(input: &[f64], taps: &[f64]) -> Vec<f64> {
-    let mid = (taps.len() / 2) as isize;
-    let output_len = (input.len() + 1) / 2;
-    let mut output = vec![0.0; output_len];
-    for (out_index, value) in output.iter_mut().enumerate() {
-        let center = (out_index * 2) as isize;
-        let mut sum = 0.0;
-        for (tap_index, tap) in taps.iter().enumerate() {
-            let source_index = center + tap_index as isize - mid;
-            if source_index >= 0 && (source_index as usize) < input.len() {
-                sum += tap * input[source_index as usize];
-            }
-        }
-        *value = sum;
-    }
-    output
-}
-
 fn decimate_by_factor(input: &[f64], taps: &[f64], factor: usize) -> Vec<f64> {
     assert!(factor >= 2);
     let mid = (taps.len() / 2) as isize;
@@ -115,7 +97,7 @@ fn measure_amplitude(samples: &[f64], rate: f64, frequency: f64, margin: usize) 
 
 #[test]
 #[ignore = "offline BDS16 8x8x2 multistage response sweep; run in dedicated CI step"]
-fn bds16_seven_stage_decimator_preserves_music_band_and_reports_cost() {
+fn bds16_8x8x2_decimator_preserves_music_band_and_reports_cost() {
     const OSR: usize = 128;
     const RATE: f64 = 44_100.0;
     const FRAMES: usize = 4096;
@@ -173,6 +155,8 @@ fn bds16_seven_stage_decimator_preserves_music_band_and_reports_cost() {
                     stage_rate /= factor as f64;
                 }
                 assert_eq!(stage_input.len(), FRAMES, "decimator must return exact PCM frame count");
+                assert!(total_macs <= 16_000_000,
+                    "8x8x2 MAC budget exceeded: {total_macs} for {FRAMES} PCM frames");
 
                 let symbol_samples = symbols.iter().map(|&v| v as f64).collect::<Vec<_>>();
                 let source_amp = measure_amplitude(&input, RATE, frequency, 256);
