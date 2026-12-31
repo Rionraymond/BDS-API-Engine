@@ -324,3 +324,92 @@ fn bds16_candidate_c_first_order_long_44100_stress_is_reported() {
         }
     }
 }
+
+
+/// Stage-isolation diagnostic for the unresolved near-Nyquist gain rise.
+/// Measures the interpolator output, ternary symbol fundamental, and FIR
+/// reconstruction response independently. This is diagnostic only and does
+/// not change production coefficients or acceptance thresholds.
+#[test]
+#[ignore = "near-Nyquist stage isolation diagnostic; run in dedicated CI research step"]
+fn bds16_near_nyquist_stage_isolation_is_reported() {
+    const OSR: usize = 128;
+    const RATE: f64 = 44_100.0;
+    const FRAMES: usize = 4096;
+    const FREQUENCY: f64 = 21_500.0;
+    const AMPLITUDE: f64 = 0.85;
+    let input: Vec<f64> = (0..FRAMES)
+        .map(|n| AMPLITUDE * (2.0 * std::f64::consts::PI * FREQUENCY * n as f64 / RATE).sin())
+        .collect();
+    let design = design_interpolator_for_rate(OSR, RATE as u32, None, None, 80.0).unwrap();
+    let mut interpolator = PolyphaseInterpolator::new(&design.taps, OSR).unwrap();
+    let high_rate = interpolator.process(&input).unwrap();
+    let mut modulator = TernaryModulator::new(ModulatorConfig {
+        name: "BDS16-STAGE-ISOLATION",
+        osr: OSR as u16,
+        feedback_1: 0.0,
+        feedback_2: 1.0,
+        state_limit: 32.0,
+    }).unwrap();
+    let symbols = modulator.process(&high_rate).unwrap();
+
+    // Complex projection at the exact high-rate frequency. Exclude FIR startup
+    // and drain regions; use the same sample indices for input and symbols.
+    let omega = 2.0 * std::f64::consts::PI * FREQUENCY / (RATE * OSR as f64);
+    let start = 128 * OSR;
+    let end = high_rate.len() - 128 * OSR;
+    let projection = |values: &[f64]| {
+        let (mut real, mut imag) = (0.0, 0.0);
+        for i in start..end {
+            let phase = omega * i as f64;
+            real += values[i] * phase.cos();
+            imag += values[i] * phase.sin();
+        }
+        2.0 * real.hypot(imag) / (end - start) as f64
+    };
+    let symbol_values: Vec<f64> = symbols.iter().map(|&v| v as f64).collect();
+    let interpolated_amplitude = projection(&high_rate);
+    let symbol_fundamental = projection(&symbol_values);
+
+    // Exact magnitude of the linear reconstruction FIR at this frequency.
+    let (mut fir_real, mut fir_imag) = (0.0, 0.0);
+    for (index, tap) in design.taps.iter().enumerate() {
+        let phase = omega * index as f64;
+        fir_real += (tap / OSR as f64) * phase.cos();
+        fir_imag -= (tap / OSR as f64) * phase.sin();
+    }
+    let fir_gain = fir_real.hypot(fir_imag);
+
+    let mut reconstructor = TernaryReconstructor::new(&design).unwrap();
+    let mut decoded = reconstructor.process(&symbols).unwrap().samples;
+    decoded.extend(reconstructor.flush().unwrap().samples);
+    let delay = (2.0 * design.group_delay_output_samples / OSR as f64).round() as usize;
+    let mut source_real = 0.0;
+    let mut source_imag = 0.0;
+    let mut decoded_real = 0.0;
+    let mut decoded_imag = 0.0;
+    let margin = 128usize;
+    let count = FRAMES - 2 * margin;
+    for n in margin..FRAMES - margin {
+        let phase = 2.0 * std::f64::consts::PI * FREQUENCY * n as f64 / RATE;
+        source_real += input[n] * phase.cos();
+        source_imag += input[n] * phase.sin();
+        decoded_real += decoded[delay + n] * phase.cos();
+        decoded_imag += decoded[delay + n] * phase.sin();
+    }
+    let source_amp = 2.0 * source_real.hypot(source_imag) / count as f64;
+    let decoded_amp = 2.0 * decoded_real.hypot(decoded_imag) / count as f64;
+    let end_to_end_gain_db = 20.0 * (decoded_amp / source_amp).log10();
+
+    eprintln!(
+        "BDS16_STAGE_ISOLATION frequency_hz={FREQUENCY:.1} source_amp={source_amp:.6} interpolated_amp={interpolated_amplitude:.6} symbol_fundamental={symbol_fundamental:.6} modulator_gain_db={:.4} reconstruction_fir_gain_db={:.4} decoded_amp={decoded_amp:.6} end_to_end_gain_db={end_to_end_gain_db:.4} peak_state={:.6} overloads={}",
+        20.0 * (symbol_fundamental / interpolated_amplitude).log10(),
+        20.0 * fir_gain.log10(),
+        modulator.stats().peak_state_1.max(modulator.stats().peak_state_2),
+        modulator.stats().overload_count,
+    );
+    assert!(interpolated_amplitude.is_finite() && symbol_fundamental.is_finite());
+    assert!(fir_gain.is_finite() && (fir_gain - 1.0).abs() < 0.01,
+        "linear reconstruction FIR is not unity at diagnostic tone: {fir_gain}");
+    assert!(decoded_amp.is_finite() && end_to_end_gain_db.is_finite());
+}
