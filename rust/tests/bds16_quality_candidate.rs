@@ -447,9 +447,17 @@ fn bds16_near_nyquist_stage_isolation_is_reported() {
     let passband_90_db = fir_response(&reconstruction_design.taps, nyquist * 0.90);
     let transition_975_db = fir_response(&reconstruction_design.taps, nyquist * 0.975);
     let stopband_105_db = fir_response(&reconstruction_design.taps, nyquist * 1.05);
+    // If the reconstructed fundamental exceeds the symbol-stream fundamental
+    // after the measured linear FIR gain, non-fundamental symbol energy is
+    // contributing at the same PCM tone after decimation (alias folding or an
+    // equivalent phase/alignment defect). This is a diagnostic delta, not a
+    // stand-alone proof of the exact alias path.
+    let symbol_fundamental_expected_amp = symbol_fundamental * fir_gain;
+    let nonfundamental_output_excess_db =
+        20.0 * (decoded_amp / symbol_fundamental_expected_amp).log10();
 
     eprintln!(
-        "BDS16_STAGE_ISOLATION frequency_hz={FREQUENCY:.1} source_amp={source_amp:.6} interpolated_amp={interpolated_amplitude:.6} symbol_fundamental={symbol_fundamental:.6} modulator_gain_db={:.4} reconstruction_fir_gain_db={:.4} decoded_amp={decoded_amp:.6} end_to_end_gain_db={end_to_end_gain_db:.4} peak_state={:.6} overloads={} original_fir_105db={original_105_db:.4} aa_candidate_taps={} aa_passband_90db={passband_90_db:.4} aa_transition_975db={transition_975_db:.4} aa_stopband_105db={stopband_105_db:.4} aa_decoded_amp={anti_alias_amp:.6} aa_end_to_end_gain_db={anti_alias_gain_db:.4}",
+        "BDS16_STAGE_ISOLATION frequency_hz={FREQUENCY:.1} source_amp={source_amp:.6} interpolated_amp={interpolated_amplitude:.6} symbol_fundamental={symbol_fundamental:.6} modulator_gain_db={:.4} reconstruction_fir_gain_db={:.4} decoded_amp={decoded_amp:.6} end_to_end_gain_db={end_to_end_gain_db:.4} nonfundamental_output_excess_db={nonfundamental_output_excess_db:.4} peak_state={:.6} overloads={} original_fir_105db={original_105_db:.4} aa_candidate_taps={} aa_passband_90db={passband_90_db:.4} aa_transition_975db={transition_975_db:.4} aa_stopband_105db={stopband_105_db:.4} aa_decoded_amp={anti_alias_amp:.6} aa_end_to_end_gain_db={anti_alias_gain_db:.4}",
         20.0 * (symbol_fundamental / interpolated_amplitude).log10(),
         20.0 * fir_gain.log10(),
         modulator.stats().peak_state_1.max(modulator.stats().peak_state_2),
@@ -460,4 +468,5 @@ fn bds16_near_nyquist_stage_isolation_is_reported() {
     assert!(fir_gain.is_finite() && (fir_gain - 1.0).abs() < 0.01,
         "linear reconstruction FIR is not unity at diagnostic tone: {fir_gain}");
     assert!(decoded_amp.is_finite() && end_to_end_gain_db.is_finite());
+    assert!(nonfundamental_output_excess_db.is_finite());
 }
