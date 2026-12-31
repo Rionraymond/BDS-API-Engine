@@ -87,3 +87,9 @@ Active branch: feature/bds16-osr128
 
 - Added a unity-feedback first-order candidate (`feedback_1=1.0`, `feedback_2=0.0`) to the existing 44.1 kHz / 21.5 kHz / 0.85-amplitude research grid. This candidate is mathematically distinct from the previously rejected 0.8 first-order candidate: unity feedback restores the integrator's DC error-correction condition.
 - The candidate is research-only and is not selected by the production encoder. A fresh CI run is required to measure reconstructed SNR, state peaks, overloads, and full regression behavior before any promotion decision.
+
+## Unity first-order candidate result and guard — 2026-12-31
+
+CI Run #123 completed successfully. The newly added `first-1.00-integrator` candidate was rejected by the 44.1 kHz, 21.5 kHz, amplitude-0.85 near-Nyquist screen: peak state reached 31.409434 and the state-limit-16 research counter recorded 76,845 overload events; reconstructed SNR was 4.802 dB. It is therefore not a safe replacement for the current provisional second-order candidate. A regression assertion now explicitly prevents this unity first-order candidate from being treated as a passing state-screen candidate. Production coefficients remain unchanged.
+
+The current evidence points away from a simple coefficient-only fix: the unity first-order candidate is unstable in the high-level near-Nyquist case, while stable lower-loop-gain candidates trade away DC-noise shaping. The +dB near-Nyquist reconstruction anomaly remains unresolved. Next investigation should isolate interpolation, quantizer/modulator, and reconstruction/decimation stages independently, including quantization-noise alias rejection, before changing the production DSP chain. Do not apply clipping, normalization, or a source-bandwidth reduction as a workaround.
