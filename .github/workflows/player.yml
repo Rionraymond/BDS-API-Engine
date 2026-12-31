@@ -40,6 +40,18 @@ jobs:
         run: |
           set -o pipefail
           cargo test --release --manifest-path rust/Cargo.toml --test bds16_quality_candidate -- --ignored --nocapture | tee /tmp/bds16-coefficient-screen.txt
+      - name: Run BDS16 near-Nyquist stage-isolation diagnostic
+        run: |
+          set -o pipefail
+          cargo test --release --manifest-path rust/Cargo.toml --test bds16_quality_candidate bds16_near_nyquist_stage_isolation_is_reported -- --ignored --nocapture | tee /tmp/bds16-stage-isolation.txt
+      - name: Upload BDS16 stage-isolation diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDS16-stage-isolation-diagnostic
+          path: /tmp/bds16-stage-isolation.txt
+          if-no-files-found: warn
+          retention-days: 30
       - name: Validate local real-audio benchmark runner syntax
         run: node --check web/scripts/benchmark-real-audio.mjs
       - name: Install and verify FFmpeg for FLAC integration tests
