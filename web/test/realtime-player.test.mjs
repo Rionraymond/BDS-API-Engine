@@ -489,3 +489,34 @@ test("actual stale output-node handler cannot end a newer playback session", asy
     globalThis.Worker = originalWorker;
   }
 });
+
+
+test("realtime player accepts BDS1 metadata above the legacy 1 MiB limit", async () => {
+  const sampleRate = 48_000;
+  const osr = 32;
+  const metadata = new TextEncoder().encode(JSON.stringify({
+    codec: "BDS", profile: "BDS4", osr,
+    extended_tags: "x".repeat(2 * 1024 * 1024),
+  }));
+  const header = new Uint8Array(44);
+  const view = new DataView(header.buffer);
+  header.set(new TextEncoder().encode("BDS1"), 0);
+  view.setUint16(4, 1, true);
+  view.setUint16(6, 44, true);
+  view.setUint32(8, sampleRate, true);
+  view.setUint8(12, 24);
+  view.setUint8(13, 2);
+  view.setUint16(14, osr, true);
+  view.setBigUint64(20, 1n, true);
+  const payloadSize = Math.ceil((2 * osr) / 5);
+  view.setBigUint64(28, BigInt(payloadSize), true);
+  view.setUint32(40, metadata.byteLength, true);
+  const file = new Blob([header, metadata, new Uint8Array(payloadSize)]);
+  Object.defineProperty(file, "name", { value: "large-metadata.bds" });
+
+  const player = new BdsRealtimePlayer();
+  const info = await player.setFile(file);
+  assert.ok(info, "the real-time player should parse metadata above 1 MiB");
+  assert.equal(info.metadata.extended_tags.length, 2 * 1024 * 1024);
+  assert.equal(info.sampleRate, sampleRate);
+});

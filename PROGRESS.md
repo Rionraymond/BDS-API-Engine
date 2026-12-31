@@ -1,239 +1,160 @@
-# BDS Player Next Engine — Progress Log
+# BDS API Engine — Progress Log
 
-Last updated: 2026-12-29 (UTC)
-Repository: https://github.com/Rionraymond/BDS-player-next-engine
-Branch: main
+Last updated: 2026-12-30 (UTC)
+Repository: https://github.com/Rionraymond/BDS-API-Engine
+Active branch: feature/bds16-osr128
+
+## Earlier validation checkpoint — BDS16 playback verified on user Windows device
+- CI run `52745277487` completed successfully for commit `31654e7487e6ef70acd56b4d6df1f22c9e3956cc`.
+- Fixed the reported `Invalid BDS1 playback integrity geometry` error: both browser playback-integrity geometry validators had allowlists limited to OSR32/64 and rejected valid BDS16 OSR128 files. Both now accept OSR32/64/128.
+- Added dedicated regression tests for BDS16 OSR128 playback-integrity geometry and streaming payload validation, including CRC and padding checks.
+- CI Rust tests, player/FLAC integration tests, Vite production build, portable Windows ZIP assembly and artifact upload all passed.
+- Downloaded artifact ID `18237937865` from this exact run and inspected the nested release ZIP. It contains the portable launcher, localhost server, player/converter HTML, JS/CSS bundles, encoder worker and WASM module. OSR128 references are present in the packaged player and encoder worker bundles.
+- **User-device validation:** user installed/tested the latest Windows ZIP and explicitly confirmed that the BDS16 file which previously failed now plays successfully. This verifies the reported playback regression is fixed on the user's Windows setup.
+- Previous BDS16 validation checkpoint `52742626661` passed 102 Rust tests and 57 browser/Node tests, along with the full BDS16 deterministic PCM/DSF matrices and stress checks.
+- Remaining qualification: long-duration playback/device memory stress, cross-browser behavior, and objective audio-fidelity comparison. BDS16 coefficients remain provisional; do not claim bit-perfect or improved fidelity.
+- Browser smoke attempt in this environment did not complete within the execution limit, so it is not counted as a passed browser-launch test.
+
+## Next engineering phase
+- Begin dedicated BDS16 OSR128 coefficient research/optimization as a separate experimental candidate. Do not silently replace the currently working provisional coefficient set.
+- Compare candidates using reproducible stability, overload, in-band error/noise, spectral and transient tests across multiple amplitudes and signals.
+- Preserve BDS4/BDS8 behavior and BDS1 v1 container compatibility. Promote a candidate only if it beats the baseline without regressions; otherwise retain the current experimental baseline and report the limitation.
 
 ## Working rules
 - Preserve BDS1 v1 and the `.bds` extension.
 - Do not claim bit-perfect output or production readiness without device-level and real-audio validation.
-- CRC32 is accumulated from payload bytes consumed by the sequential decoder; final comparison occurs after the last payload block.
 - Keep the stateful decoder sequential; parallelize bounded file reads only.
-- Update this log after every completed engineering step.
-
-## Completed engineering steps
-1. Restored worker codec modules `wav.js`, `dsf.js`, `wav-output.js`, and `output.js`. Commit `c358b3b`.
-2. CI run 52416942865 passed: Node tests, Rust-to-WASM compilation, and Vite production build.
-3. Reviewed playback architecture: ordered sequential decode, four bounded parallel reads, two-second prebuffer, ten-second target queue.
-4. Added AudioWorklet tests for stereo/partial blocks, pause/resume, underruns/end, and malformed blocks. Commit `5391d5f`.
-5. Expanded ScriptProcessor fallback tests for partial blocks, underruns, end notification idempotence, and malformed blocks. Commit `8d51981`.
-6. Extracted playback payload coverage/CRC/padding checks into `BdsPlaybackIntegrity`, used by the worker, and added integrity unit tests. Commit `e8dbe3d`.
-7. Added lifecycle tests for stale worker messages and resource cleanup on stop. Commit `58cd928`.
-8. Added prefetch backpressure regression test for the ten-second buffer target. Commit `67845da`.
-9. Investigated CI failure run 52417459598. Root cause was test harness setup: the VM's AudioWorklet realm used a different Float32Array constructor, and one fallback assertion compared float32 values with strict decimal equality. Fixed both test issues in commit `812ee7c073563e331d63a69fe78d82310dbf94fa`.
-
-## Validation status
-- Production build passed at commit `c358b3b` (run 52416942865).
-- Run 52417459598 failed with 3 test assertions; two AudioWorklet failures were due to cross-realm typed-array validation in the test harness, and one fallback failure was float precision in the assertion.
-- Run 52417711940 completed with 22/23 tests passing. Remaining failure was another strict equality check against Float32Array output in the AudioWorklet partial-block test; this was a test precision issue, not a playback-order failure. Replaced those comparisons with 1e-6 tolerances in commit `7b9f2fb`.
-10. Run 52418103454 passed: all Node tests, Rust-to-WASM compilation, and Vite production build succeeded.
-- Real browser/device playback, long-duration stress, and cross-browser behavior: NOT YET VERIFIED.
-
-## Next steps
-11. Add longer-run bounded-memory simulation and repeated prefetch/drain coverage; this regression test is now added locally to the test suite.
-12. Validate the long-file simulation in CI and fix any genuine defects.
-13. Perform real-browser/device validation before calling the player release-ready.
-
-## Caveats
-- Corrupt late-file data may already have been heard before final CRC verification.
-- Direct browser playback currently supports 8–192 kHz only when AudioContext can run at the exact file rate; this is a browser player limit, not a BDS container/source-rate change.
-- CI success does not establish audio transparency or bit-perfect device output.
+- Run targeted tests after changes and full CI at checkpoints; repair failures and rerun before proceeding.
 
 
-## Latest follow-up
-- Run 52417711940 failed only the first AudioWorklet partial-block assertion: strict decimal equality was inappropriate for Float32 output (`0.1` is represented approximately). All other 22 tests passed. The assertion is now changed to epsilon comparisons; awaiting validation in the next CI run.
+## BDS16 coefficient optimization checkpoint — 2026-12-30
+- CI run `52747952215` for commit `8cb3012755da64544a2332954e617f44f2ce9910` completed successfully, including the new candidate-reporting step.
+- Production-chain screening results: baseline 1.875/-0.875 = mean SNR 13.052 dB, minimum 11.201 dB, peak state 1.486237; 1.90/-0.90 = 13.051 dB, 11.201 dB, 1.497936; 1.925/-0.925 = 13.053 dB, 11.208 dB, 1.666507; 1.95/-0.95 = 13.053 dB, 11.207 dB, 1.972638.
+- No candidate shows a material SNR gain. Higher candidates increase peak internal state, so the baseline coefficients remain in production. No fidelity-improvement claim is made.
+- Full workflow passed: Rust tests (89 + 4 + 1 + 9), player/FLAC integration, production build, Windows package assembly and artifact upload.
+- Remaining qualification: dedicated filter optimization, wider real-audio/objective quality comparison, long-duration playback/device memory stress and cross-browser/device checks. Automated CI cannot replace listening/physical-device qualification.
 
 
-## Long-file simulation added
-- Added a synthetic 16 MiB payload test that resolves each four-read batch in reverse completion order, verifies sequential transfer offsets, checks each read is at most 512 KiB, and measures peak outstanding read bytes (maximum 2 MiB). The test simulates queue drain between batches; it does not claim a real-time browser memory benchmark.
-- CI run 52418629052 exposed a test-harness accounting error: completed file reads remained counted as outstanding until after worker-message handling, even though the read promises had already resolved. This made the synthetic peak-memory assertion overcount buffers during the simulated decode handoff. The test now decrements outstanding bytes at read resolution and tracks active read count independently from the pending queue. This corrects the measurement model; it does not change player runtime code.
-- Corrected regression test and updated validation status; awaiting CI rerun.
+## Latest validation checkpoint — FFmpeg, embedded cover art, and BDS16 real-audio qualification (2026-12-30)
+
+- CI run `52771631322` passed for commit `5354e93fce4a864e77e6554ce6299996334ff275`. Rust tests (92), the four ignored OSR128 quality/stability qualification tests, format/integration tests (9), player/FLAC tests, WASM/Vite build, Windows ZIP assembly and artifact uploads all passed.
+- FFmpeg is now explicitly installed/verified before FLAC integration tests; the previous `spawnSync ffmpeg ENOENT` failure is resolved.
+- Added a FLAC-with-embedded-picture integration fixture. The test verifies FLAC PICTURE metadata survives FLAC → BDS1 metadata conversion. The player reads `metadata.album_art`, displays supported JPEG/PNG/WebP/GIF/AVIF images, falls back to the disc graphic, clears stale artwork on track/queue changes, and guards against late image-load events. The playback status now labels OSR128 as BDS16.
+- Fixed signed full-scale FLAC decoder rounding: the decoder can return `-1.0000305` for the minimum signed 16-bit sample. The downmix path now clamps only out-of-range decoder samples to [-1, 1], while leaving already-valid sample buffers unchanged. A regression test covers stereo and mono inputs.
+- Current BDS16 experimental profile: EF2 candidate B, feedback 0.25 / 0.75, state guard 32.0. A two-second 44.1 kHz near-Nyquist stress matrix at amplitudes 0.85, 0.98 and 0.999 passed without overload; maximum observed state was 28.83. This is a bounded-state result for the tested matrix, not a universal stability proof.
+- Seven-signal synthetic benchmark passed: stereo tone 43.12 dB SNR, pink noise 23.71 dB, hot multitone 54.15 dB, near-Nyquist multitone 7.69 dB, high-level near-Nyquist 5.98 dB, digital silence exact zero, transient 33.39 dB. Near-Nyquist quality remains a clear limitation; BDS16 is still experimental and no fidelity-superiority claim is made.
+- Recovered three of the four previously supplied FLAC files from the Library. Five-second loudest-window excerpts were round-tripped locally with SNR: AISURU YOUNI 41.25 dB, Beyond Dimension 46.65 dB, and Kotonoha 46.70 dB. All three had zero encoder overloads and very small added DC. The AISURU excerpt retained its JPEG cover art in BDS1 metadata. These are five-second excerpts, not full-track qualification; the Aitakatta 2026 FLAC was not present in the accessible Library.
+- The Beyond Dimension 16-bit source exposed the full-scale decoder-rounding issue; after the clamp fix it encoded successfully. Its decoded sample peak reached 1.019 due to reconstruction overshoot, so playback headroom and peak behavior still warrant attention.
+- Added an offline benchmark kit artifact so longer FLAC/WAV tests can run locally without rebuilding Rust/WASM or installing npm dependencies (Node.js 20+ still required). The kit smoke test passed.
+- Artifacts from run `52771631322`: Windows package `18249881905`, benchmark kit `18250615114`, synthetic quality report `18250406450`.
+- A 30-second local excerpt run exceeded the five-minute execution window; performance optimization of the OSR128 conversion path remains outstanding. A browser UI smoke test could not be completed here because the browser runtime blocked localhost navigation, so it is not counted as a visual browser pass. The Windows ZIP is available for device-side verification.
+
+## Next engineering phase
+
+1. Run the new offline benchmark kit on longer sections or full source tracks, including the missing Aitakatta file if it becomes available.
+2. Profile and optimize OSR128 interpolation/encoding throughput without weakening passband or stopband requirements.
+3. Investigate near-Nyquist reconstruction error and decoded peaks above 0 dBFS; retain BDS16 as experimental until quality is improved and measured.
+4. Verify cover-art display and BDS16 status on the user's Windows browser with the latest ZIP; then perform long-duration playback and cross-browser checks.
+5. Preserve BDS4/BDS8 behavior and BDS1 v1 header/payload compatibility. Do not merge PR #2 until acceptance criteria are met.
 
 
-## Prefetch cancellation and failure-path coverage
-- Added regression coverage for stopping while a bounded parallel file-read batch is still pending. Late completions must be discarded and must not be transferred to the worker after the playback generation is invalidated.
-- Added regression coverage for a rejected read in a batch. The player must stop cleanly and must not dispatch partial batch data to the sequential decoder.
-- These tests cover cancellation/error lifecycle behavior in the browser-side scheduler; they do not replace real browser/device stress testing.
-- CI validation for these additional tests is pending.
+## Final code revalidation note — 2026-12-30
+
+- Full CI run `52774457073` passed with the release-mode coefficient screen, FFmpeg integration, cover-art round-trip, offline benchmark kit, seven-signal benchmark and Windows packaging.
+- A polyphase interpolation SIMD-accumulator experiment was measured against the previous ordered accumulator: the one-second smoke benchmark changed from 4.25 s to 4.22 s with identical SNR, so there was no meaningful throughput gain. The experiment was reverted in commit `d88bcce1211acc7cd2a737f95257187365c3dcb9` to preserve ordered accumulation semantics. Final revalidation passed: Actions run `52775018742` completed with all steps green. Final artifacts: Windows package `18250188554`, offline benchmark kit `18251780752`, synthetic quality report `18250258530`. Subsequent branch commits update documentation only.
+- The quality-candidate CI screen now runs in Cargo release mode, matching the optimized production path and reducing test runtime.
 
 
-## Long-file test harness follow-up
-- CI run 52419098512 showed the first accounting correction was insufficient: the synthetic test allowed its mocked worker replies to trigger a new prefetch batch while it was still iterating the current batch's job snapshot. This introduced a race in the simulation and omitted the final four transferred offsets from the assertion.
-- The test now holds the scheduler during the simulated worker-reply phase and explicitly advances to the next batch only after the current batch has been fully acknowledged. This is a test-harness synchronization correction, not a runtime scheduler change.
-- CI run 52419357557 validates the cancellation/failure-path additions; validation remains pending.
+## Coherent frequency-response and Candidate B/D comparison — 2026-12-31
+
+- Added a reproducible 27-case coherent-tone matrix at 44.1 kHz: nine exact FFT-bin frequencies (bins 64, 512, 1024, 2048, 3072, 3500, 3900, 4000, 4090), each at amplitudes 0.30, 0.85 and 0.98. Every fixture is exactly 8192 frames, and the benchmark measures complex sinusoidal amplitude/phase directly rather than inferring tone gain from Welch band totals.
+- The offline benchmark runner now reports direct coherent-tone gain/phase and counts decoded samples above |1.0|, alongside decoded peak overshoot. CI checks the coherent passband through 0.90 Nyquist to remain within +/-0.5 dB, and explicitly logs near-Nyquist qualification warnings rather than hiding them.
+- Compared Candidate B (feedback 0.25/0.75; artifact from run 52775018742) and Candidate D (feedback 0/1; artifact from run 52776097767) using the same 27 coherent fixtures and identical benchmark code:
+  - At bin 1024 / amplitude 0.85, D SNR 62.50 dB vs B 49.53 dB.
+  - At bin 2048 / amplitude 0.85, D 56.88 dB vs B 51.10 dB.
+  - At bin 3072 / amplitude 0.85, D 49.24 dB vs B 46.38 dB.
+  - At bin 3900 / amplitude 0.85, D 11.77 dB vs B 11.78 dB; measured coherent gain is about +1.96 dB for both.
+  - At bin 4000 / amplitude 0.85, D 4.66 dB vs B 4.62 dB; coherent gain is about +3.91 dB for both. Peak internal state is lower for D (16.439 vs 18.051).
+  - At bin 4090 / amplitude 0.85, D 3.63 dB vs B 3.60 dB; coherent gain is about +4.17 dB for both. Peak internal state is lower for D (17.882 vs 20.150).
+  - At bin 4090 / amplitude 0.98, D peak state is 26.711 vs B 30.248, both below the hard bound 32 but above the preferred 16 qualification target.
+- Finding: Candidate D is clearly better than B through most of the lower/middle passband in these deterministic coherent tests and has lower high-level near-Nyquist state peaks. However, both candidates show a real, directly measured near-Nyquist gain rise (roughly +2 to +6 dB depending on bin/level), with decoded peaks above full scale in several stress cases. This is not merely a Welch-estimator artifact.
+- The FIR design's own linear response checks are flat through the tested passband, so the remaining near-Nyquist gain/overshoot is associated with the nonlinear modulator/reconstruction round trip and needs further root-cause work. Do not clamp decoded samples or silently apply normalization; either would conceal the defect or alter source level.
+- Candidate D remains provisional, not qualified. The PR remains draft and must not be merged until near-Nyquist gain/overshoot is resolved or a documented, evidence-based acceptance envelope is agreed.
+
+- Follow-up workflow regex correction was pushed in commit 6f1999207b0bb93394a20513a1c89d84d61b7090; the in-flight run 52865772109 was triggered from the immediately preceding commit and is not sufficient to validate that correction. A fresh PR CI run is required against the current branch head.
+
+## Additional first-order candidate screen — 2026-12-31
+
+- Added a unity-feedback first-order candidate (`feedback_1=1.0`, `feedback_2=0.0`) to the existing 44.1 kHz / 21.5 kHz / 0.85-amplitude research grid. This candidate is mathematically distinct from the previously rejected 0.8 first-order candidate: unity feedback restores the integrator's DC error-correction condition.
+- The candidate is research-only and is not selected by the production encoder. A fresh CI run is required to measure reconstructed SNR, state peaks, overloads, and full regression behavior before any promotion decision.
+
+## Unity first-order candidate result and guard — 2026-12-31
+
+CI Run #123 completed successfully. The newly added `first-1.00-integrator` candidate was rejected by the 44.1 kHz, 21.5 kHz, amplitude-0.85 near-Nyquist screen: peak state reached 31.409434 and the state-limit-16 research counter recorded 76,845 overload events; reconstructed SNR was 4.802 dB. It is therefore not a safe replacement for the current provisional second-order candidate. A regression assertion now explicitly prevents this unity first-order candidate from being treated as a passing state-screen candidate. Production coefficients remain unchanged.
+
+The current evidence points away from a simple coefficient-only fix: the unity first-order candidate is unstable in the high-level near-Nyquist case, while stable lower-loop-gain candidates trade away DC-noise shaping. The +dB near-Nyquist reconstruction anomaly remains unresolved. Next investigation should isolate interpolation, quantizer/modulator, and reconstruction/decimation stages independently, including quantization-noise alias rejection, before changing the production DSP chain. Do not apply clipping, normalization, or a source-bandwidth reduction as a workaround.
 
 
-## Deterministic long-file simulation correction
-- CI run 52419357557 failed because the long-file test allowed the player's automatic refill callback to race its manually simulated worker acknowledgements. The test could advance its completion counter while the next batch had not yet been observed, so the final payload offsets were absent from the assertion.
-- The test now gates automatic refill during the simulation and explicitly requests each batch after the prior batch has been acknowledged. This isolates the scheduler's bounded batch behavior without changing production playback logic.
-- CI run 52419431219 (commit 5b245a1) was still running when this correction was prepared; this follow-up commit will be validated by its own CI run.
+## Anti-alias reconstruction experiment and full CI revalidation — 2026-12-31
+
+- Commit `bfe3772c4323814f76212d7be7bc900427542e52` added a research-only reconstruction-filter candidate; no production DSP coefficients, BDS1 layout, BDS4/BDS8 behavior, or player behavior were changed.
+- PR CI Run #128 (`52869862140`) completed successfully for the PR merge checkout containing this commit. All 23 main workflow steps passed: Rust tests, coefficient/stability screens, stage-isolation diagnostic, FLAC/player integration, offline benchmark kit assembly and smoke test, 34-case synthetic/coherent benchmark, web build, Windows package assembly and artifact upload. Rust test groups reported 92, 4, and 9 passing tests; the six ignored research qualification tests were explicitly run and passed, and the additional stage-isolation test passed.
+- The stage-isolation output for the existing 21.5 kHz / 44.1 kHz / 0.85-amplitude tone remains: interpolator amplitude 0.850665 vs source 0.851610; ternary-symbol fundamental 0.737603 (-1.2387 dB); original reconstruction FIR response +0.0006 dB; end-to-end decoded amplitude 1.326512 (+3.8494 dB); modulator peak state 15.951995; zero overloads.
+- Research anti-alias candidate: 14,337 taps; FIR response at 0.90 Nyquist = -0.0006 dB; response at 1.05 Nyquist = -90.8684 dB. However, the test tone at 21.5 kHz is 97.5% of Nyquist, beyond the candidate's 0.91-Nyquist passband and inside its transition band. It was attenuated to 0.075127 (-21.0889 dB end-to-end). This is an intentional bandwidth tradeoff, not evidence that the aliasing cause has been fixed. Candidate is rejected for production use as configured because it does not preserve the required upper source band. Do not mistake the reduced decoded amplitude for a successful fix.
+- The diagnostic artifact only confirms that the test ran; the authoritative numeric measurement is the CI job log line beginning `BDS16_STAGE_ISOLATION`. The complete run is linked at https://github.com/Rionraymond/BDS-API-Engine/actions/runs/52869862140.
+- CI #128's 34-case benchmark confirms the existing limitations: stereo tone 43.37 dB SNR; pink noise 23.57 dB; hot multitone 59.56 dB; near-Nyquist multitone 7.59 dB; high-level near-Nyquist 6.01 dB with decoded peak 1.2878 and 74,607 samples above full scale; silence exact zero; transient 33.38 dB. Coherent tones remain essentially flat through 0.90 Nyquist, but gain rises to +1.955 dB at bin 3900, +3.906 dB at bin 4000, and +4.170 dB at bin 4090 for amplitude 0.85. At these levels, decoded peaks reach 1.153, 1.289, and 1.221 respectively, with many samples above full scale. The benchmark does not justify clipping or normalization.
+- Candidate D remains the better provisional modulator candidate in the lower/mid passband, but its near-Nyquist response is still unacceptable. No production promotion is made. The 14,337-tap filter is also not accepted: its transition sacrifices the upper 9% of Nyquist and its computational cost needs profiling.
+- Artifacts from run #128: Windows package ID `18289827584`; quality report ID `18290391420`; offline benchmark kit ID `18290236863`; stage-isolation diagnostic ID `18290670711`.
+
+## Next research actions
+
+1. Replace the misleading single-tone anti-alias comparison with a frequency sweep that explicitly measures passband gain at 0.90, 0.95, 0.975 and 0.99 Nyquist, transition/stopband rejection, phase/group delay, tap count, and processing cost. A filter candidate must not be judged from an out-of-passband tone.
+2. Measure the symbol-stream spectrum and the decimated output error spectrum directly to verify whether shaped out-of-band quantization noise is folding into the PCM band. Include a controlled ideal-symbol input and compare predicted FIR/decimator output against the implementation to validate alignment and phase.
+3. Explore a multistage/polyphase reconstruction-decimation architecture that preserves the source-rate-relative passband while rejecting the first alias bands; benchmark CPU, memory, latency, and group delay. Do not use a fixed 20 kHz cap or accept a passband cut as a hidden workaround.
+4. Keep BDS16 experimental and Candidate D provisional until the near-Nyquist gain, overshoot, and full-scale output behavior are resolved by objective tests. Preserve BDS4/BDS8 and BDS1 v1 compatibility; do not merge PR #2 without explicit user authorization and completed acceptance criteria.
 
 
-## File-switch race hardening
-- CI run 52419771917 passed for commit fccf110; the long-file prefetch simulation and all prior test/build steps are green.
-- The next lifecycle review identified a real race in overlapping `setFile()` calls: a slower metadata read for an earlier selection could finish after a newer selection and overwrite the player's current file information.
-- Added a monotonically increasing file-selection generation and stale-result checks after each asynchronous file read and in error handling. Added a regression test that deliberately delays the earlier file's header read and verifies the later selection remains authoritative.
-- This change is isolated to file selection; playback format and decoder behavior are unchanged. CI validation for this commit is pending.
+## Reconstruction stopband comparison — CI Run #130 — 2026-12-31
+
+- Commit `34fd240a0a746417f1cf45d4313538b693363d8e` extended the ignored stage-isolation diagnostic to compare the existing reconstruction FIR against the research anti-alias candidate. CI Run #130 (`52870563260`) completed successfully; all 23 main workflow steps passed, including Rust tests, all six ignored research qualification tests plus the dedicated diagnostic, FLAC/player integration, the 34-case benchmark, web build and Windows ZIP package.
+- New direct FIR measurement at 44.1 kHz: existing reconstruction design response at 1.05×Nyquist is -6.0206 dB, because its transition band intentionally begins at Nyquist and ends at 1.10×Nyquist. The research candidate (14,337 taps) is -19.7844 dB at 0.975×Nyquist, -0.0006 dB at 0.90×Nyquist, and -90.8684 dB at 1.05×Nyquist.
+- This supports the hypothesis that the current reconstruction filter's transition is too late for decimation: energy immediately above PCM Nyquist is only partially rejected and can fold into the output band. It does not yet prove the complete alias path; direct symbol/output spectra and an ideal-symbol decimator comparison are still required.
+- The 0.91-Nyquist candidate does reduce the high-frequency content, but it also attenuates the 21.5 kHz test tone by about 21.09 dB end-to-end. It is not acceptable as a production replacement under the full-band requirement. Keep production unchanged.
+- Narrowing the single-stage FIR transition has a severe length/cost tradeoff under the current Kaiser design: approximate tap counts are 14,337 for 0.91→1.00 Nyquist, 25,857 for 0.95→1.00, 51,457 for 0.975→1.00, and 128,513 for 0.99→1.00 (80 dB target, OSR128, rounded to the existing alignment quantum). These are design-size estimates, not measured runtime benchmarks. A multi-stage/polyphase strategy or another carefully validated filter family is therefore the next research direction.
+- Run #130: https://github.com/Rionraymond/BDS-API-Engine/actions/runs/52870563260.
 
 
-## Asynchronous start/stop race hardening
-- Lifecycle review found that stopping during a pending `AudioContext.resume()` or `audioWorklet.addModule()` could allow the old `start()` continuation to create a worker after teardown.
-- Added playback-generation and context-identity checks after asynchronous startup boundaries. Stale startup failures are prevented from stopping a newer playback generation.
-- Added a deferred-resume regression test: stop is completed before the resume promise resolves, and the stale continuation must not create a worker.
-- CI run 52421048578 passed for commit `f0e876e`: all Node tests, Rust-to-WASM compilation, and the Vite production build succeeded.
+## Non-fundamental reconstruction excess diagnostic — CI Run #132 — 2026-12-31
+
+- Commit `f51eb8c0957fd57dab5593adcee2cdc363e39906` added a diagnostic comparison between the ternary-symbol stream's fundamental and the reconstructed PCM fundamental after the measured FIR gain. CI Run #132 (`52871094472`) completed successfully with all 23 main workflow steps green, including Rust tests, the six ignored research screens plus stage-isolation, player/FLAC integration, the 34-case benchmark, Vite build and Windows ZIP assembly/upload.
+- For the 21.5 kHz / 44.1 kHz / 0.85 input: source fundamental 0.851610; interpolated fundamental 0.850665; ternary symbol-stream fundamental 0.737603; reconstruction FIR gain +0.0006 dB; decoded fundamental 1.326512 (+3.8494 dB relative to source). The symbol fundamental passed through the measured linear FIR would predict approximately 0.73765 amplitude, while the decoded fundamental is 1.326512. The reconstructed output therefore contains a +5.0972 dB fundamental excess beyond the symbol stream's own fundamental.
+- This excess strongly supports contributions from non-fundamental symbol-stream energy that land at the same PCM frequency after decimation (alias folding is the leading hypothesis). It is not yet a complete proof of which alias bands contribute; a complex alias-sum prediction from measured high-rate symbol spectra and an ideal-symbol comparison are still required. No production changes are justified by this diagnostic alone.
+- Run #132: https://github.com/Rionraymond/BDS-API-Engine/actions/runs/52871094472.
 
 
-## Pause/resume and stale output callback hardening
-- A follow-up lifecycle pass found that a pending `AudioContext.resume()` in pause/resume could complete after stop and issue a stale play command. Added generation/context/node identity checks before applying the resume result.
-- Output-node message handlers now capture their playback generation and node identity so queued callbacks from a previous session cannot mutate a later session.
-- Added regression tests for stop during resume and stale output-node notifications. CI validation for this follow-up is pending.
+## Alias-sum confirmation and real-music BDS16 excerpt benchmark — 2026-12-31
 
+- CI Run #135 (`52872124334`) completed successfully for commit `5c56c2e1a42017f0e0325dc21bcc5eed0ccb32bc`; all 23 main workflow steps passed, including Rust tests, coefficient/stability screens, stage-isolation diagnostic, FLAC/player integration, offline benchmark-kit smoke test, the 34-case synthetic/coherent suite, web build, Windows package assembly and artifact upload.
+- The corrected high-rate alias-sum diagnostic now predicts the measured 21.5 kHz decoded fundamental: predicted amplitude 1.326299 vs decoded amplitude 1.326512, with alias-sum prediction error `-68.0132 dB`. This is strong quantitative confirmation that the excess reconstructed fundamental is explained by folded non-fundamental symbol-stream components under the measured phase alignment. It does not by itself provide a production fix; the existing decimator/reconstruction chain still needs redesign.
+- Ran the exact offline Rust/WASM BDS16 OSR128 benchmark on three original user FLAC files, using each track's loudest 5-second excerpt. No normalization was applied. Excerpts were selected from the original FLAC PCM and encoded as source-bit-depth PCM WAV for the benchmark runner. Results:
+  - `AISURU YOUNI (Cover) - kotoha.flac` (48 kHz / 24-bit): SNR 49.421 dB; error RMS 0.00108055; peak error 0.0185555; decoded peak 0.93149; zero decoded samples above full scale; zero encoder overloads; added DC +0.0206 / +0.0201 ppm.
+  - `Beyond Dimension - J.Fla.flac` (44.1 kHz / 16-bit): SNR 55.041 dB; error RMS 0.00089087; peak error 0.0156674; decoded peak 1.00416; 183 decoded samples above full scale (maximum +0.00416); zero encoder overloads; added DC +0.0107 / -0.0321 ppm. The source itself contains full-scale samples and +0.385 dBTP inter-sample true peak, so the decoded over-range samples must be treated as a real peak/headroom warning, not silently clipped or normalized.
+  - `コトノハ - Kotonoha - tuki.flac` (48 kHz / 24-bit): SNR 52.190 dB; error RMS 0.00097117; peak error 0.0158000; decoded peak 0.98879; zero decoded samples above full scale; zero encoder overloads; added DC -0.0238 / -0.0110 ppm.
+- Band analysis shows the lower three quarters of Nyquist remain close to unity gain in these excerpts. The upper bands remain problematic: combined gain / uncorrelated-noise-to-source for 0.75–0.95 Nyquist was respectively +0.012 dB / -7.70 dB (AISURU), +0.003 dB / -21.81 dB (Beyond Dimension), and +0.040 dB / -14.89 dB (Kotonoha). For 0.95–1.00 Nyquist the corresponding values were +0.060 dB / -2.09 dB, +0.304 dB / -7.08 dB, and -0.056 dB / -6.34 dB. These results reinforce that the high-frequency error/noise issue is still audible-risk territory and is not solved by a good whole-excerpt SNR number.
+- A first combined 5-second multi-file invocation exceeded the five-minute execution window; rerunning each original-music excerpt individually completed and produced the metrics above. A full-track attempt also exceeded the execution window, so no full-track round-trip result is claimed. The 5-second excerpt measurements are diagnostic evidence, not full-track qualification or listening-test results.
+- The previously supplied `Aitakatta 2026 - AKB48.flac` was not present in the accessible Library during this run; three original FLACs were recovered and tested. No audio files were uploaded to GitHub.
+- Candidate D remains provisional and BDS16 remains experimental. Do not promote the DSP chain or merge PR #2 yet. Next: design and benchmark a multistage/polyphase alias-rejection path that preserves the full source-relative passband, then repeat these real-music comparisons and perform full-track/playback qualification.
 
-## CI failure diagnosis and correction
-- CI runs 52421773803 (lifecycle hardening) and 52421807219 (README clarification) both reached the Node test stage and failed the same new pause/resume regression assertion; 29 of 30 tests passed.
-- The runtime correctly posts a `stop` message to the active output node during teardown. The test incorrectly expected no message at all, conflating the expected teardown command with a stale `play` resume command.
-- Corrected the assertion to require exactly the teardown `stop` message. The key regression condition remains: no stale `play` command is emitted after resume resolves. Both failed runs are recorded as failed; this correction requires a fresh CI run.
+## BDS16 multistage decimator research checkpoint — 2026-12-31
 
-
-## Deeper output-callback regression validation
-- Code review found the earlier stale-output test manually recreated the generation/node guard instead of exercising the actual handler installed by `start()`. That test could pass even if production handler wiring regressed.
-- Replaced it with an integration-style unit test using fake AudioContext, AudioWorkletNode, and Worker instances. The test captures the real handler from the first session, stops it, starts a second session, then delivers a stale `ended` event and verifies the second session remains active and its worker/node remain untouched.
-- This is a test-quality improvement only; no runtime behavior changed. CI validation is pending.
-
-## Manual code-review findings (not device-qualified)
-- Sequential worker decode is preserved: parallel file reads are transferred in offset order, and worker decode/finish tasks are chained.
-- CRC32 coverage is checked against exact contiguous payload offsets; final comparison and neutral padding validation occur before playback is reported complete, not before early audio is heard.
-- Stop invalidates playback generations and discards late prefetch completions; worker/output callbacks are generation-scoped.
-- Remaining qualification gaps: real browser audio output, long-duration playback under memory pressure, browser-specific AudioContext rate behavior, and audio-fidelity measurements. These cannot be established by Node CI alone.
-
-
-## Verified build and next integrity-hardening step
-- Confirmed CI run 52422576474 for commit 0394237 completed successfully.
-- Confirmed CI run 52422841675 for HEAD commit 412462a completed successfully. Its Node player tests and production build steps both passed; Rust/WASM setup and build pipeline completed successfully.
-- The stale output callback regression now exercises the actual handler installed by the player, not a re-created guard in the test.
-- Next engineering step: tighten integrity-state lifecycle tests so finalized CRC state cannot be reused and invalid payload geometry is rejected. This is test hardening; it does not change the BDS1 wire format or decoder algorithm.
-- Device/browser qualification remains separate and is not implied by CI success.
-
-
-## Streaming integrity validation coverage
-- CI run 52423195931 passed for commit f3d9793: all player tests and the production build succeeded, including Rust/WASM setup.
-- Added focused regression tests for the separate full-file streaming validator: exact chunk boundaries and progress reporting, truncated reads, cancellation, and invalid chunk sizes.
-- This validator is distinct from playback-time incremental CRC accumulation; these tests verify its pre-validation path without changing the playback timing contract.
-- Awaiting CI for this test-only addition before proceeding.
-
-
-## Streaming validator geometry and corruption hardening
-- CI run 52423759741 passed for commit 7a4c186: Node tests and the production build completed successfully.
-- Code review found the standalone streaming validator relied on callers to supply internally consistent BDS geometry. Unlike the playback integrity state, it did not reject impossible payload/frame geometry before reading the file.
-- Added upfront validation for file slicing support, safe payload offsets and sizes, frame count, stereo channel count, supported OSR, CRC32 range, and radix-3 payload geometry.
-- Added regression tests for invalid geometry, CRC mismatch, and non-neutral radix-3 padding. This does not change the BDS1 format or playback-time CRC timing contract.
-- CI validation for this runtime hardening is pending.
-
-
-## CI failure diagnosis: CRC mismatch test fixture
-- CI run 52424151645 failed 35/36 tests; the new streaming geometry tests passed, while the CRC-mismatch regression test failed before reaching CRC verification.
-- Root cause: JavaScript bitwise XOR returns a signed 32-bit integer. Flipping the low CRC bit could produce a negative number, correctly rejected by the new CRC field range validation. The test fixture, not runtime validation, was wrong.
-- Corrected the fixture to normalize the flipped CRC with unsigned conversion (>>> 0). No production code or BDS behavior changed. Re-running CI is required before accepting this correction.
-
-
-## Streaming validator file-boundary hardening
-- CI run 52424637577 passed after correcting the CRC mismatch test fixture to use an unsigned 32-bit value.
-- Continued review of the standalone validator found it checked safe offsets but did not independently confirm the requested payload range fit inside the supplied file object.
-- Added file-size and payload-end boundary validation, plus regression coverage for a payload range extending beyond the file and for invalid radix-3 bytes encountered during streaming.
-- This prevents invalid file ranges from reaching the read loop. The parser already checks exact BDS1 container size; this adds defensive validation at the exported streaming-validator boundary.
-- CI validation for this follow-up is pending.
-
-- Follow-up review caught one test fixture not updated with the newly required File.size property (the shared makeFixture helper). Added the missing size before relying on the queued CI result; this is a test-fixture correction only.
-
-
-## Streaming validator CI follow-up — 2026-12-29
-- CI run 52425092172 for commit 7933091 failed: 35/37 Node tests passed. The tracked-file test double omitted the newly required `size` property. The malformed-byte test also computed its expected CRC through the strict radix-3 validator, so it failed before reaching the streaming code under test.
-- Fixed the tracked-file double to preserve the underlying file size. The malformed-byte fixture now computes a valid CRC before injecting the invalid byte, ensuring the streaming validator itself rejects it.
-- Test-fixture corrections only; production runtime behavior is unchanged. Fresh CI validation is required.
-
-
-## PCM profile boundary alignment — 2026-12-29
-- Confirmed the active container implementation is the 44-byte BDS1 v1 layout in `rust/src/lib.rs`; the separate `rust/src/header.rs` file was not declared as a module and was unused. It contains an unrelated BDSN header layout and is scheduled for removal from the active source tree.
-- Updated active Rust header parsing, in-memory writer, and streaming writer validation: BDS4/OSR32 is accepted below 192 kHz and rejected at 192 kHz or above. BDS8/OSR64 remains valid at high PCM rates.
-- Updated the Rust DSP profile guard so BDS4 can process rates below 192 kHz; low-rate FIR design already uses a Nyquist-relative cutoff/transition policy.
-- Updated browser BDS1 header validation and automatic WAV profile selection to use BDS4 below 192 kHz and BDS8 at 192 kHz or above. Explicit BDS4 selection is rejected at or above 192 kHz.
-- Added Rust and browser regression coverage for the 176.4 kHz BDS4 boundary and mandatory BDS8 at 192 kHz. CI validation is pending; no claim of passing tests or audio quality is made yet.
-
-
-## DSD direct-to-ternary investigation — 2026-12-29
-- Confirmed the current browser DSF route is not a direct PDM-to-ternary encoder: `DsdBdsBlockEncoder` unpacks DSF bits to bipolar samples, runs `StereoDsdToPcm` plus delay alignment, and then feeds the PCM samples into the existing BDS modulator. The name “DSD block encoder” describes its input API, not a PCM-free signal path.
-- Confirmed the proposed polarity convention is internally consistent when defined explicitly as DSD bit 0 → -1 and bit 1 → +1. A balanced alternating sequence such as 0101 has zero arithmetic mean over that window, but is not a constant zero-voltage waveform; its temporal pattern and spectral content remain meaningful.
-- Added a design note separating a simple block-average experiment from a viable direct PDM-to-ternary modulator. A fixed-window average must not be treated as a production mapping because it discards bit ordering/temporal information and may alter the DSD noise-shaping spectrum.
-- No production encoder behavior or BDS1 wire format was changed in this investigation step. The next step is to build a separately named research prototype and compare it against the current DSD→PCM→BDS baseline using deterministic patterns, tones, silence, and spectral/noise measurements before considering integration.
-- CI run 52524208504 passed for HEAD `dacc7c1` (Node tests, Rust/WASM build, and Vite production build).
-
-
-## Direct DSD-to-ternary prototype baseline tests — 2026-12-29
-- Added a test-only research prototype for the proposed DSD polarity convention (0→-1, 1→+1) and fixed 8-bit window mean quantization. It is deliberately excluded from the production encoder and WASM API.
-- Added deterministic tests for constant-zero/constant-one runs, alternating 01/10 sequences, symmetric threshold behavior, invalid bit rejection, and the reduced output-rate geometry.
-- Added an explicit information-loss test: 00001111 and 01010101 have the same window mean and both quantize to neutral, but have 1 versus 7 transitions. This demonstrates why a mean-only trit cannot preserve DSD temporal/spectral information.
-- Enabled `cargo test --manifest-path rust/Cargo.toml` in GitHub Actions so the Rust research prototype tests are actually executed in CI. These are algorithm-baseline tests, not audio-quality certification or a production direct DSD encoder.
-- Next validation: run CI, inspect all Rust/Node/WASM/Vite results, fix failures, then expand the prototype with spectral and audio-fixture measurements before considering any production integration.
-
-
-## Direct DSD research expansion and CI repair — 2026-12-29
-
-- Run 52527060457 failed in the Rust test stage: 73 tests passed and one pre-existing encoder test failed. The failing test still expected BDS4 to reject 32 kHz, contradicting the updated policy that BDS4 is valid below 192 kHz. Updated the test to check rejection at 192 kHz; production encoder/profile code was not changed.
-- Expanded the research-only fixed-window prototype with deterministic DFT-bin energy checks. The balanced clustered pattern `00001111` and alternating pattern `01010101` have the same mean but energy at different tested spectral bins, showing that mean-only quantization discards spectral information.
-- Added a stateful eight-bit window reducer and tests for arbitrary chunk boundaries, retained partial windows, and rejection of invalid input without mutating pending state.
-- These additions remain test-only and are not connected to the production encoder or WASM API. They do not establish audio fidelity, noise-shaping stability, or BDS1 payload compliance.
-- Next: rerun full CI; if green, add longer synthetic DSD pattern fixtures and compare the research reduction against the existing DSD→PCM→BDS baseline at matched duration and declared sample-rate geometry.
-
-
-## Direct DSD research: long-stream checks — 2026-12-29
-- The prior CI run 52527560466 completed successfully for commit `eaa5eb5`; Rust tests, browser tests, and the production build were green.
-- Extended the test-only research module with a 256-bit counterexample: clustered and alternating balanced streams both reduce to 32 neutral trits, while DFT measurements distinguish their dominant periodic/Nyquist bins.
-- Added a deterministic 16,389-bit stream test across chunk sizes 1, 7, 13, 64, 257, and 1,024 bits. All complete-window outputs must match, and the final five bits must remain buffered.
-- These tests cover information loss and streaming determinism only. They do not validate audio fidelity, noise shaping, BDS1 payload geometry, or a PCM-free direct DSD encoder.
-- Next: design and measure a stateful rate-conversion/ternary modulation research chain against the existing DSD→PCM→BDS path at matched durations and valid BDS1 symbol counts. Do not integrate the current window reducer into production.
-
-
-## Direct DSD research test correction — 2026-12-29
-- CI run 52528218660 failed during Rust test compilation, before any test executed. The new long-stream chunk test compared the streaming reducer's `Vec<WindowResult>` with the helper's `Vec<i8>`, producing compiler error E0277.
-- Corrected the reference fixture to retain full `WindowResult` values, matching the streaming reducer output type. This changes only research-test expectations; no encoder, decoder, DSP, or BDS1 production code changed.
-- Rerun the CI pipeline and verify Rust tests, browser tests, and production build before advancing.
-
-
-## Direct DSD research: rate and frame geometry — 2026-12-29
-- Confirmed the current DSD input mappings use a PCM frame ratio of 10/147 and the DSD encoder selects BDS8/OSR64. The nominal direct DSD-bit-to-BDS-symbol ratio is therefore 640/147 per channel.
-- Added test-only geometry helpers and tests for DSD64/128/256/512 one-second symbol rates, BDS1 frame-aligned output counts, and checked-integer overflow.
-- Added a finite-file counterexample: for 65 DSD bits, the current BDS1 mapping declares 5 PCM frames and 320 symbols/channel; naïve ceil(65×640/147) produces only 283 symbols. A direct path must explicitly preserve BDS1 frame geometry and define its final-frame/tail behavior.
-- This stage specifies output counts only; it does not implement a direct filter/modulator or prove signal fidelity. The next step is to design the stateful fused rate-conversion and ternary-quantization model, including delay, stereo ordering, and tail handling, before implementation.
-
-
-## Parallel DSD→BDS and player development — 2026-12-29
-- Strengthened DSD→BDS block streaming with a deterministic 8,193-bit stereo fixture. The regression compares one large input block against irregular 1/7/13/64/255-byte blocks and requires byte-identical completed BDS1 output and correct BDS8 frame/payload geometry.
-- Expanded the browser player UI with queue search, per-track removal, clear queue, file drag-and-drop, shuffle order, repeat off/all/one, and keyboard shortcuts. These controls only manage the local in-memory queue; browser reload persistence is not claimed.
-- Added isolated queue-order helpers and deterministic unit tests. Playback still uses the existing ordered worker decoder, incremental CRC32, and AudioWorklet/ScriptProcessor output.
-- The player remains a BDS1 playback app, not yet a general multi-format music player. WAV/DSF source conversion lives in the worker; FLAC/MP3/AAC/OGG/Opus/AIFF import is not claimed.
-- Direct DSD-to-BDS remains a research item: the current stream encoder filters/resamples DSD through PCM blocks before BDS modulation. This commit improves and validates block-stream determinism; it does not introduce a PCM-free direct PDM modulator.
-
-
-## Follow-up validation for player modes and DSD rate coverage — 2026-12-29
-- Refined shuffle/repeat navigation availability so Next/Previous buttons reflect the actual shuffle cursor and repeat mode, including single-track queues.
-- Updated the progress element's accessible percentage as audio advances.
-- Corrected the shuffle-boundary unit test to assert the real contract (current track first, all queue indexes included exactly once) instead of assuming a particular Fisher–Yates permutation.
-- Added DSD→BDS stream tests for DSD64/128/256/512 input rate mappings. Each fixture checks the expected PCM sample-rate metadata, BDS8/OSR64 selection, finite 65-bit frame count, and exact payload geometry.
-- These tests validate the existing DSD block-stream implementation; they do not claim a PCM-free fused modulator or full-band audio fidelity.
-
-
-## Player queue behavior correction — 2026-12-29
-- Corrected display-name parsing so the literal `.bds` extension is removed correctly.
-- Shuffle Previous now follows the actual shuffle order and disables when no previous shuffle item exists; repeat-all wraps to the end of the shuffled order.
-- No decoder, CRC32, audio output, or BDS1 format behavior changed.
-
-
-## DSD multi-rate test fixture correction — 2026-12-29
-- CI showed the new four-rate DSD→BDS test reached final BDS parsing and geometry assertions, then failed because it read `source.sample_rate`.
-- The actual documented DSF metadata field is `source.sample_rate_hz`; corrected the test to match the existing metadata schema. No encoder implementation or container output was changed.
-- Re-run the Rust, browser, and production build pipeline.
-
-
-## CI efficiency improvement — 2026-12-29
-- Added GitHub Actions cache for Cargo registry/git dependencies, Rust target artifacts, and the `wasm-pack` binary.
-- The complete validation sequence remains unchanged: Rust tests, browser tests, and production build still run on every push/PR. Cache only avoids repeated downloads/compilation; it does not skip tests.
+- CI runs `52967150484`, `52968069554`, and `52968173972` completed successfully. The runs include the Rust regression suite, the six coefficient/stability checks, near-Nyquist stage isolation, the multistage frequency sweep, FLAC/player integration, 34-case synthetic benchmark, WASM/player build, and portable Windows ZIP assembly.
+- Corrected the original seven-stage experiment's acceptance metric. The failed assertion compared decoded source amplitude directly to the original PCM and therefore mixed the decimator response with the modulator's own transfer. The revised diagnostic measures (a) source-to-symbol fundamental gain, (b) symbol-to-decimated gain, and (c) end-to-end gain independently.
+- Seven-stage decimator diagnostic: 64 coherent cases (eight frequencies through 97.7% Nyquist, two amplitudes, four feedback candidates) passed the decimator-only ±0.25 dB gate. Worst symbol-to-output error was 0.0026 dB. The modulator response is not flat at the extreme top band: at 21,533.2 Hz / 44.1 kHz / amplitude 0.85, candidate D measured -1.283 dB and candidate B -1.279 dB; D's maximum state was 16.44 with zero overloads. This remains a separate modulator-quality issue.
+- Reduced the research decimator from seven ×2 stages to three stages (8×8×2). The 64-case sweep passed with worst decimator error 0.0026 dB, 2,255 total taps, and an estimated 15,241,216 MACs per 4,096 PCM frames, versus 20,402,176 MACs for the seven-stage design (about 25.3% fewer). This is an operation-count estimate, not a measured real-time CPU benchmark.
+- Offline real-music reference comparison was run on five-second loudest-window excerpts from the three accessible FLACs. The Python reference reproduced the CI coherent-tone result within roughly 0.002 dB; it is useful exploratory evidence but is not the official Rust/WASM benchmark runner or full-track qualification.
+  - AISURU YOUNI, 48 kHz: multistage SNR 50.43 / 50.46 dB versus single-stage 49.46 / 49.52 dB (left/right). Added DC was below 0.001 ppm in magnitude.
+  - Beyond Dimension, 44.1 kHz: multistage SNR 54.42 / 53.71 dB versus single-stage 54.91 / 55.16 dB. This track regressed by approximately 0.49 / 1.46 dB; it prevents an unconditional quality promotion.
+  - Kotonoha, 48 kHz: multistage SNR 52.57 / 52.72 dB versus single-stage 52.34 / 52.20 dB. Added DC remained below 0.002 ppm in magnitude.
+  - All six channel excerpts completed without modulator overload. Peak error was lower with the multistage candidate on all six channel comparisons. Beyond Dimension's decoded sample peak remained slightly above 1.0 (about 1.004); do not clip or normalize it silently.
+- Conclusion: the 8×8×2 chain is a promising anti-alias decimator research candidate and has a lower estimated operation count than the seven-stage design, but real-music SNR is mixed and near-Nyquist modulator fidelity remains unresolved. It is **not integrated into the production decoder**, and BDS16 remains experimental.
+- Next: retain the 8×8×2 test as a research gate, investigate the near-Nyquist modulator transfer and real-time performance, then rerun the official Rust/WASM real-audio benchmark on the original FLACs before any production wiring or qualification.

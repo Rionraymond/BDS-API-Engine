@@ -1,5 +1,6 @@
 import "./player.css";
 import { BdsRealtimePlayer } from "./realtime-player.js";
+import { getAlbumArtDataUrl } from "./album-art.js";
 import {
   createShuffleOrder,
   nextSequentialIndex,
@@ -30,6 +31,8 @@ const shuffleButton = $("#shuffle");
 const repeatButton = $("#repeat");
 const clearButton = $("#clear-queue");
 const dropHint = $("#drop-hint");
+const albumArtElement = $("#album-art");
+const artworkFallbackElement = $("#artwork-fallback");
 
 let tracks = [];
 let currentIndex = -1;
@@ -39,6 +42,7 @@ let shuffleOrder = [];
 let shuffleCursor = 0;
 let repeatMode = "off";
 let searchTerm = "";
+let artworkGeneration = 0;
 
 function formatTime(seconds) {
   if (!Number.isFinite(seconds) || seconds < 0) return "00:00";
@@ -66,6 +70,30 @@ function metadataFor(info, file) {
     title: title || displayName(file),
     artist: artist || file.name,
   };
+}
+
+function setArtwork(metadata) {
+  const generation = ++artworkGeneration;
+  const source = getAlbumArtDataUrl(metadata);
+  if (!source) {
+    albumArtElement.hidden = true;
+    albumArtElement.removeAttribute("src");
+    artworkFallbackElement.hidden = false;
+    return;
+  }
+  albumArtElement.onload = () => {
+    if (generation !== artworkGeneration) return;
+    albumArtElement.hidden = false;
+    artworkFallbackElement.hidden = true;
+  };
+  albumArtElement.onerror = () => {
+    if (generation !== artworkGeneration) return;
+    albumArtElement.hidden = true;
+    albumArtElement.removeAttribute("src");
+    artworkFallbackElement.hidden = false;
+  };
+  albumArtElement.hidden = true;
+  albumArtElement.src = source;
 }
 
 function syncShuffleOrder(startIndex = currentIndex) {
@@ -207,6 +235,7 @@ async function playTrack(index, { preserveShuffle = false } = {}) {
   const file = tracks[index];
   titleElement.textContent = displayName(file);
   artistElement.textContent = file.name;
+  setArtwork(null);
   codecElement.textContent = "BDS1 · CHECKING";
   rateElement.textContent = "— kHz";
   depthElement.textContent = "— bit";
@@ -224,7 +253,9 @@ async function playTrack(index, { preserveShuffle = false } = {}) {
     const tags = metadataFor(info, file);
     titleElement.textContent = tags.title;
     artistElement.textContent = tags.artist;
-    codecElement.textContent = `BDS${info.osr === 32 ? "4" : "8"} · OSR${info.osr}`;
+    setArtwork(info.metadata);
+    const profileLabel = info.osr === 32 ? "4" : info.osr === 64 ? "8" : info.osr === 128 ? "16" : String(info.osr);
+    codecElement.textContent = `BDS${profileLabel} · OSR${info.osr}`;
     rateElement.textContent = `${(info.sampleRate / 1000).toFixed(info.sampleRate % 1000 ? 1 : 0)} kHz`;
     depthElement.textContent = `${info.bitDepth}-bit`;
     const duration = info.frameCount / info.sampleRate;
@@ -255,6 +286,7 @@ async function removeTrack(index) {
     currentIndex = -1;
     titleElement.textContent = "Choose a BDS track";
     artistElement.textContent = "Your audio, decoded in real time.";
+    setArtwork(null);
     codecElement.textContent = "BDS1";
     rateElement.textContent = "— kHz";
     depthElement.textContent = "— bit";
@@ -286,6 +318,7 @@ async function clearQueue() {
   switching = false;
   titleElement.textContent = "Choose a BDS track";
   artistElement.textContent = "Your audio, decoded in real time.";
+  setArtwork(null);
   codecElement.textContent = "BDS1";
   rateElement.textContent = "— kHz";
   depthElement.textContent = "— bit";

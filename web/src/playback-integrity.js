@@ -5,7 +5,7 @@ export class BdsPlaybackIntegrity {
   constructor({ payloadSize, expectedCrc32, frameCount, channels, osr }) {
     if (!Number.isSafeInteger(payloadSize) || payloadSize < 1
         || !Number.isSafeInteger(frameCount) || frameCount < 1
-        || channels !== 2 || ![32, 64].includes(osr)
+        || channels !== 2 || ![32, 64, 128].includes(osr)
         || !Number.isInteger(expectedCrc32) || expectedCrc32 < 0 || expectedCrc32 > 0xffffffff) {
       throw new Error("Invalid BDS1 playback integrity geometry.");
     }

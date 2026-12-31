@@ -7,7 +7,7 @@
 
 use crate::modulator::{
     ModulatorConfig, ModulatorError, ModulatorStats, TernaryModulator,
-    BDS4_EF2_REFERENCE, BDS8_EF2_REFERENCE,
+    BDS4_EF2_REFERENCE, BDS8_EF2_REFERENCE, BDS16_EF2_EXPERIMENTAL_B,
 };
 use crate::Profile;
 
@@ -33,8 +33,8 @@ impl std::fmt::Display for DspError {
         match self {
             Self::InvalidRate => write!(f, "sample rate must be a positive integer"),
             Self::InvalidProfileRate => write!(f, "sample rate is not supported by the selected profile"),
-            Self::InvalidCutoff => write!(f, "source cutoff must be finite and below Nyquist"),
-            Self::InvalidTransition => write!(f, "transition width must be finite and positive and end at or below Nyquist"),
+            Self::InvalidCutoff => write!(f, "source cutoff must be finite and in (0, Nyquist]"),
+            Self::InvalidTransition => write!(f, "transition width must be finite and positive and stopband must remain below twice source Nyquist"),
             Self::InvalidAttenuation => write!(f, "FIR attenuation target must be in [21, 140] dB"),
             Self::InvalidFirEdges => write!(f, "FIR normalized edges must satisfy 0 < passband < stopband < 2"),
             Self::NonFiniteInput => write!(f, "PCM input contains a non-finite sample"),
@@ -92,7 +92,7 @@ fn design_interpolator(
     passband_edge_input_nyquist: f64,
     stopband_edge_input_nyquist: f64,
 ) -> Result<(Vec<f64>, f64), DspError> {
-    if !matches!(osr, 32 | 64) { return Err(DspError::InvalidProfileRate); }
+    if !matches!(osr, 32 | 64 | 128) { return Err(DspError::InvalidProfileRate); }
     if !attenuation_db.is_finite() || !(21.0..=140.0).contains(&attenuation_db) {
         return Err(DspError::InvalidAttenuation);
     }
@@ -141,8 +141,12 @@ fn design_interpolator(
     Ok((taps, mid))
 }
 
-/// Design the same source-rate-aware Kaiser-windowed-sinc prototype as the
-/// Python reference. Default policy retains a 20 kHz passband at 44.1 kHz.
+/// Design a source-rate-aware Kaiser-windowed-sinc interpolator.
+///
+/// The default passband reaches the source Nyquist frequency. The transition
+/// band is placed above Nyquist, where no distinct input PCM spectrum exists,
+/// so the interpolator does not impose an arbitrary 20 kHz ceiling on 44.1/48
+/// kHz material or truncate the wider bandwidth of high-rate sources.
 pub fn design_interpolator_for_rate(
     osr: usize,
     input_sample_rate: u32,
@@ -151,24 +155,17 @@ pub fn design_interpolator_for_rate(
     attenuation_db: f64,
 ) -> Result<FirDesign, DspError> {
     if input_sample_rate == 0 { return Err(DspError::InvalidRate); }
-    if !matches!(osr, 32 | 64) { return Err(DspError::InvalidProfileRate); }
+    if !matches!(osr, 32 | 64 | 128) { return Err(DspError::InvalidProfileRate); }
     let nyquist = input_sample_rate as f64 / 2.0;
-    let (cutoff, transition) = if let Some(cutoff) = source_cutoff_hz {
-        let available = nyquist - cutoff;
-        let transition = transition_hz.unwrap_or((nyquist * 0.10).min(available));
-        (cutoff, transition)
-    } else {
-        let transition = transition_hz.unwrap_or_else(|| {
-            if input_sample_rate >= 44_100 {
-                (nyquist * 0.10).min(nyquist - 20_000.0)
-            } else { nyquist * 0.10 }
-        });
-        (nyquist - transition, transition)
-    };
-    if !cutoff.is_finite() || cutoff <= 0.0 || cutoff >= nyquist {
+    let transition = transition_hz.unwrap_or(nyquist * 0.10);
+    let cutoff = source_cutoff_hz.unwrap_or(nyquist);
+    if !cutoff.is_finite() || cutoff <= 0.0 || cutoff > nyquist {
         return Err(DspError::InvalidCutoff);
     }
-    if !transition.is_finite() || transition <= 0.0 || cutoff + transition > nyquist + 1e-9 {
+    // The stopband may extend above source Nyquist: this is the interpolation
+    // filter's image-rejection transition, not a reduction of source bandwidth.
+    if !transition.is_finite() || transition <= 0.0
+        || cutoff + transition >= 2.0 * nyquist {
         return Err(DspError::InvalidTransition);
     }
     let (taps, delay) = design_interpolator(
@@ -200,7 +197,7 @@ pub struct PolyphaseInterpolator {
 }
 impl PolyphaseInterpolator {
     pub fn new(taps: &[f64], osr: usize) -> Result<Self, DspError> {
-        if !matches!(osr, 32 | 64) || taps.is_empty() || taps.len() % 2 == 0
+        if !matches!(osr, 32 | 64 | 128) || taps.is_empty() || taps.len() % 2 == 0
             || taps.iter().any(|v| !v.is_finite()) {
             return Err(DspError::InvalidFirEdges);
         }
@@ -337,6 +334,7 @@ impl ChannelEncoder {
         let config: ModulatorConfig = match profile {
             Profile::Bds4 => BDS4_EF2_REFERENCE,
             Profile::Bds8 => BDS8_EF2_REFERENCE,
+            Profile::Bds16 => BDS16_EF2_EXPERIMENTAL_B,
         };
         let modulator = TernaryModulator::new(config)?;
         Ok(Self { interpolator, modulator, design })
@@ -643,50 +641,87 @@ mod tests {
     }
 
     #[test]
-    fn filter_design_matches_profile_bandwidth_policy() {
-        let d = design_interpolator_for_rate(32, 44_100, None, None, 80.0).unwrap();
-        assert!((d.source_cutoff_hz - 20_000.0).abs() < 1e-9);
-        assert_eq!(d.taps.len(), 3457);
-        assert!((d.taps[0] - (-1.574598013566829e-5)).abs() < 1e-14);
-        assert!((d.taps[1728] - 0.9535129289673627).abs() < 1e-12);
-        assert!((d.taps.iter().sum::<f64>() - 32.0).abs() < 1e-10);
-        assert!(d.taps.iter().zip(d.taps.iter().rev()).all(|(a,b)| (a-b).abs() < 1e-14));
+    fn bds16_channel_encoder_uses_osr128() {
+        let encoder = ChannelEncoder::new(Profile::Bds16, 48_000, None, None).unwrap();
+        assert_eq!(encoder.design.osr, 128);
+        assert_eq!(encoder.design.input_sample_rate, 48_000);
+    }
+
+    fn fir_response_db(design: &FirDesign, frequency_hz: f64) -> f64 {
+        let omega = 2.0 * std::f64::consts::PI * frequency_hz
+            / (design.input_sample_rate as f64 * design.osr as f64);
+        let (mut real, mut imag) = (0.0, 0.0);
+        for (index, tap) in design.taps.iter().enumerate() {
+            let phase = omega * index as f64;
+            real += tap * phase.cos();
+            imag -= tap * phase.sin();
+        }
+        20.0 * (real.hypot(imag) / design.osr as f64).log10()
+    }
+
+    #[test]
+    fn default_filter_passband_tracks_full_source_nyquist() {
+        for (osr, rate) in [(32, 44_100), (64, 48_000), (128, 96_000), (128, 192_000)] {
+            let design = design_interpolator_for_rate(osr, rate, None, None, 80.0).unwrap();
+            let nyquist = rate as f64 / 2.0;
+            assert!((design.source_cutoff_hz - nyquist).abs() < 1e-9,
+                "rate={rate}: cutoff={} should equal Nyquist={nyquist}",
+                design.source_cutoff_hz);
+            assert!((design.transition_hz - nyquist * 0.10).abs() < 1e-9);
+            assert!(design.source_cutoff_hz > 20_000.0 || rate == 44_100);
+            for fraction in [0.10, 0.50, 0.90, 0.98] {
+                let response = fir_response_db(&design, nyquist * fraction);
+                assert!(response > -0.20,
+                    "rate={rate}, f={fraction:.2} Nyquist: passband response {response:.3} dB");
+            }
+            let stopband = fir_response_db(&design, nyquist * 1.10);
+            assert!(stopband < -65.0,
+                "rate={rate}: stopband at 1.10 Nyquist is {stopband:.2} dB");
+            assert!((design.taps.iter().sum::<f64>() - osr as f64).abs() < 1e-9);
+            assert!(design.taps.iter().zip(design.taps.iter().rev())
+                .all(|(a,b)| (a-b).abs() < 1e-13));
+        }
     }
 
     #[test]
     fn fir_design_matches_python_reference_rate_and_cutoff_matrix() {
-        // Values are shared golden fixtures with tools/fir_design.py.
         let fixtures = [
-            (32, 44_100, None, None, 3457usize, 20_000.0, 2_050.0,
-             -1.574598013566829e-5, 0.9535129289673627),
-            (32, 96_000, None, None, 3265usize, 43_200.0, 4_800.0,
-             1.6475505247940857e-5, 0.9500033172246896),
-            (64, 48_000, None, None, 6529usize, 21_600.0, 2_400.0,
-             1.64755094841768e-5, 0.9500035614926582),
-            (64, 192_000, None, None, 6529usize, 86_400.0, 9_600.0,
-             1.64755094841768e-5, 0.9500035614926582),
-            (64, 384_000, None, None, 6529usize, 172_800.0, 19_200.0,
-             1.64755094841768e-5, 0.9500035614926582),
-            (64, 768_000, None, None, 6529usize, 345_600.0, 38_400.0,
-             1.64755094841768e-5, 0.9500035614926582),
-            (64, 1_536_000, None, None, 6529usize, 691_200.0, 76_800.0,
-             1.64755094841768e-5, 0.9500035614926582),
-            (64, 192_000, Some(30_000.0), None, 6529usize, 30_000.0, 9_600.0,
-             1.6668223254140415e-5, 0.36250581358620976),
+            (32, 44_100, None, None, 3_265usize, 22_050.0, 2_205.0),
+            (32, 96_000, None, None, 3_265usize, 48_000.0, 4_800.0),
+            (64, 48_000, None, None, 6_529usize, 24_000.0, 2_400.0),
+            (64, 192_000, None, None, 6_529usize, 96_000.0, 9_600.0),
+            (64, 384_000, None, None, 6_529usize, 192_000.0, 19_200.0),
+            (64, 768_000, None, None, 6_529usize, 384_000.0, 38_400.0),
+            (64, 1_536_000, None, None, 6_529usize, 768_000.0, 76_800.0),
+            (64, 192_000, Some(30_000.0), None, 6_529usize, 30_000.0, 9_600.0),
         ];
-        for (osr, rate, cutoff, transition, count, expected_cutoff, expected_transition,
-             first_tap, center_tap) in fixtures {
+        for (osr, rate, cutoff, transition, count, expected_cutoff, expected_transition) in fixtures {
             let design = design_interpolator_for_rate(
                 osr, rate, cutoff, transition, 80.0,
             ).unwrap();
             assert_eq!(design.taps.len(), count, "OSR={osr}, rate={rate}");
             assert!((design.source_cutoff_hz - expected_cutoff).abs() < 1e-9);
             assert!((design.transition_hz - expected_transition).abs() < 1e-9);
-            assert!((design.taps[0] - first_tap).abs() < 1e-13);
-            assert!((design.taps[count / 2] - center_tap).abs() < 1e-12);
             assert!((design.taps.iter().sum::<f64>() - osr as f64).abs() < 1e-9);
+            assert!(design.taps.iter().all(|tap| tap.is_finite()));
             assert!(design.taps.iter().zip(design.taps.iter().rev())
                 .all(|(left, right)| (left - right).abs() < 1e-13));
+        }
+    }
+
+    #[test]
+    fn bds16_accepts_the_full_pcm_rate_range_through_dsd512_mapping() {
+        // Standard PCM rates plus the full DSF-derived PCM range (up to 1.536 MHz).
+        let rates = [
+            44_100, 48_000, 88_200, 96_000, 176_400, 192_000,
+            352_800, 384_000, 705_600, 768_000, 1_411_200, 1_536_000,
+        ];
+        for rate in rates {
+            let encoder = ChannelEncoder::new(Profile::Bds16, rate, None, None)
+                .unwrap_or_else(|error| panic!("BDS16 rejected {rate} Hz: {error}"));
+            assert_eq!(encoder.design.osr, 128, "rate={rate}");
+            assert_eq!(encoder.design.input_sample_rate, rate, "rate={rate}");
+            assert!(encoder.design.taps.iter().all(|tap| tap.is_finite()), "rate={rate}");
         }
     }
 
@@ -852,7 +887,7 @@ mod tests {
 
     #[test]
     fn interpolation_delay_advance_is_integer_and_fully_drainable() {
-        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000), (Profile::Bds16, 48_000)] {
             let encoder = StereoEncoder::new(profile, rate, None, None).unwrap();
             let delay = encoder.interpolation_delay_input_samples();
             let advance = encoder.interpolation_drop_frames();

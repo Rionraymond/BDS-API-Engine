@@ -24,7 +24,8 @@ impl WasmBdsEncoder {
         let selected = match profile {
             "BDS4" => Profile::Bds4,
             "BDS8" => Profile::Bds8,
-            _ => return Err(JsValue::from_str("profile must be BDS4 or BDS8")),
+            "BDS16" => Profile::Bds16,
+            _ => return Err(JsValue::from_str("profile must be BDS4, BDS8 or BDS16")),
         };
         let metadata: Value = serde_json::from_str(metadata_json)
             .map_err(|e| JsValue::from_str(&format!("invalid metadata JSON: {e}")))?;
@@ -114,7 +115,8 @@ impl WasmBdsStreamEncoder {
         let selected = match profile {
             "BDS4" => Profile::Bds4,
             "BDS8" => Profile::Bds8,
-            _ => return Err(JsValue::from_str("profile must be BDS4 or BDS8")),
+            "BDS16" => Profile::Bds16,
+            _ => return Err(JsValue::from_str("profile must be BDS4, BDS8 or BDS16")),
         };
         let metadata: Value = serde_json::from_str(metadata_json)
             .map_err(|e| JsValue::from_str(&format!("invalid metadata JSON: {e}")))?;
@@ -201,12 +203,19 @@ impl WasmDsdBdsBlockEncoder {
         native_rate_hz: u32,
         sample_count_per_channel: u64,
         bit_depth: u8,
+        profile: &str,
         metadata_json: &str,
     ) -> Result<WasmDsdBdsBlockEncoder, JsValue> {
+        let selected = match profile {
+            "BDS4" => Profile::Bds4,
+            "BDS8" => Profile::Bds8,
+            "BDS16" => Profile::Bds16,
+            _ => return Err(JsValue::from_str("profile must be BDS4, BDS8 or BDS16")),
+        };
         let metadata: Value = serde_json::from_str(metadata_json)
             .map_err(|e| JsValue::from_str(&format!("invalid metadata JSON: {e}")))?;
-        let encoder = DsdBdsBlockEncoder::new(
-            native_rate_hz, sample_count_per_channel, bit_depth, metadata,
+        let encoder = DsdBdsBlockEncoder::new_with_profile(
+            native_rate_hz, sample_count_per_channel, bit_depth, metadata, selected,
         ).map_err(|e| JsValue::from_str(&e.to_string()))?;
         Ok(Self { inner: Some(encoder) })
     }

@@ -1,4 +1,4 @@
-import { parseBdsHeader } from "./bds.js";
+import { MAX_METADATA_SIZE, parseBdsHeader } from "./bds.js";
 import { ScriptProcessorFallback } from "./script-processor-fallback.js";
 
 const PLAYBACK_CHUNK_BYTES = 512 * 1024;
@@ -60,7 +60,7 @@ export class BdsRealtimePlayer {
       const metadataSize = new DataView(
         headerBytes.buffer, headerBytes.byteOffset, headerBytes.byteLength,
       ).getUint32(40, true);
-      if (metadataSize === 0 || metadataSize > 1024 * 1024) {
+      if (metadataSize === 0 || metadataSize > MAX_METADATA_SIZE) {
         throw new Error("BDS1 metadata size is invalid.");
       }
       const metadataBytes = new Uint8Array(
@@ -76,8 +76,9 @@ export class BdsRealtimePlayer {
         && typeof AudioContext !== "undefined"
         && ((typeof AudioWorkletNode !== "undefined")
           || typeof AudioContext.prototype.createScriptProcessor === "function");
+      const profileLabel = this.info.osr === 32 ? 4 : this.info.osr === 64 ? 8 : 16;
       this.onStatus(this.supported
-        ? `Ready for direct playback · ${this.info.sampleRate.toLocaleString()} Hz · BDS${this.info.osr === 32 ? 4 : 8}`
+        ? `Ready for direct playback · ${this.info.sampleRate.toLocaleString()} Hz · BDS${profileLabel}`
         : `Direct playback requires a browser audio queue and a sample rate from 8–192 kHz. Use Preview for this file.`);
     } catch (error) {
       if (selection !== this.fileSelectionGeneration || this.file !== file) return null;

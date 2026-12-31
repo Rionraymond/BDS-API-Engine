@@ -49,7 +49,7 @@ impl From<ContainerError> for EncoderError {
 }
 
 fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) -> Result<Value, EncoderError> {
-    let profile_name = match profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8" };
+    let profile_name = match profile { Profile::Bds4 => "BDS4", Profile::Bds8 => "BDS8", Profile::Bds16 => "BDS16" };
     let object = metadata.as_object_mut().ok_or(EncoderError::InvalidMetadata)?;
     for (key, expected) in [
         ("codec", Value::String("BDS".to_owned())),
@@ -70,9 +70,12 @@ fn prepare_metadata(profile: Profile, mut metadata: Value, dsp: &StereoEncoder) 
     let design = dsp.interpolator_design();
     let filter = serde_json::json!({
         "design": "kaiser-windowed-sinc",
-        "revision": 2,
+        "revision": 3,
+        "passband_policy": "full_source_nyquist",
+        "source_nyquist_hz": design.input_sample_rate as f64 / 2.0,
         "source_cutoff_hz": design.source_cutoff_hz,
         "transition_hz": design.transition_hz,
+        "stopband_edge_hz": design.source_cutoff_hz + design.transition_hz,
         "attenuation_target_db": design.attenuation_target_db,
         "tap_count": design.taps.len(),
         "group_delay_output_samples": design.group_delay_output_samples
@@ -367,7 +370,13 @@ pub struct DsfBdsStreamEncoder<R: Read> {
     dsd_flushed: bool,
 }
 impl<R: Read> DsfBdsStreamEncoder<R> {
-    pub fn new(input: R, bit_depth: u8, mut metadata: Value) -> Result<Self, EncoderError> {
+    pub fn new(input: R, bit_depth: u8, metadata: Value) -> Result<Self, EncoderError> {
+        Self::new_with_profile(input, bit_depth, metadata, Profile::Bds8)
+    }
+
+    pub fn new_with_profile(
+        input: R, bit_depth: u8, mut metadata: Value, profile: Profile,
+    ) -> Result<Self, EncoderError> {
         let dsf = DsfToPcm::new(input)?;
         let info = dsf.reader.info;
         let mapping = dsd_rate_mapping(info.sample_rate_hz)?;
@@ -382,7 +391,7 @@ impl<R: Read> DsfBdsStreamEncoder<R> {
             }
         }
         let bds = BdsStreamEncoder::new(
-            Profile::Bds8, mapping.pcm_rate_hz, bit_depth,
+            profile, mapping.pcm_rate_hz, bit_depth,
             info.nominal_pcm_frames, metadata,
         )?;
         Ok(Self { dsf, bds, dsd_flushed: false })
@@ -450,7 +459,19 @@ impl DsdBdsBlockEncoder {
         native_rate_hz: u32,
         sample_count_per_channel: u64,
         bit_depth: u8,
+        metadata: Value,
+    ) -> Result<Self, EncoderError> {
+        Self::new_with_profile(
+            native_rate_hz, sample_count_per_channel, bit_depth, metadata, Profile::Bds8,
+        )
+    }
+
+    pub fn new_with_profile(
+        native_rate_hz: u32,
+        sample_count_per_channel: u64,
+        bit_depth: u8,
         mut metadata: Value,
+        profile: Profile,
     ) -> Result<Self, EncoderError> {
         if sample_count_per_channel == 0 || !metadata.is_object() {
             return Err(EncoderError::InvalidMetadata);
@@ -473,7 +494,7 @@ impl DsdBdsBlockEncoder {
             }
         }
         let bds = BdsStreamEncoder::new(
-            Profile::Bds8, mapping.pcm_rate_hz, bit_depth,
+            profile, mapping.pcm_rate_hz, bit_depth,
             expected_pcm_frames, metadata,
         )?;
         Ok(Self {
@@ -655,7 +676,7 @@ mod tests {
     }
     #[test]
     fn short_finite_files_keep_exact_bds1_payload_geometry_for_both_profiles() {
-        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000), (Profile::Bds16, 48_000)] {
             let frames = 3usize;
             let left = tone(frames, 0.12, 1);
             let right = tone(frames, 0.08, 1);
@@ -825,6 +846,42 @@ mod tests {
             parsed.header.payload_size,
             (expected_frames * 2 * 64).div_ceil(5),
         );
+    }
+
+    #[test]
+    fn bds16_dsf_block_encoder_supports_all_dsd_rates() {
+        let mappings = [
+            (2_822_400u32, 192_000u32),
+            (5_644_800, 384_000),
+            (11_289_600, 768_000),
+            (22_579_200, 1_536_000),
+        ];
+        let sample_count = 65u64;
+        let left = [0x55u8, 0xaa, 0x0f, 0xf0, 0x33, 0xcc, 0x5a, 0xa5, 0xff];
+        let right = [0xaau8, 0x55, 0xf0, 0x0f, 0xcc, 0x33, 0xa5, 0x5a, 0x00];
+
+        for (native_rate, expected_pcm_rate) in mappings {
+            let mut encoder = DsdBdsBlockEncoder::new_with_profile(
+                native_rate, sample_count, 24,
+                serde_json::json!({"source_name":"bds16-multi-rate-dsd-fixture.dsf"}),
+                Profile::Bds16,
+            ).unwrap_or_else(|error| panic!("BDS16 DSF rate {native_rate}: {error}"));
+            let mut output = encoder.prefix();
+            output.extend(encoder.process_dsf_block(&left[..4], &right[..4], 32).unwrap());
+            output.extend(encoder.process_dsf_block(&left[4..8], &right[4..8], 32).unwrap());
+            output.extend(encoder.process_dsf_block(&left[8..], &right[8..], 1).unwrap());
+            output.extend(encoder.flush_dsd().unwrap());
+            output.extend(encoder.flush_dsp().unwrap());
+            let final_parts = encoder.finalize().unwrap();
+            apply_stream_final_parts(&mut output, &final_parts);
+
+            let parsed = parse_bds(&output).unwrap();
+            assert_eq!(parsed.header.sample_rate, expected_pcm_rate);
+            assert_eq!(parsed.header.osr, 128);
+            assert_eq!(parsed.header.frame_count, 5);
+            assert_eq!(parsed.header.payload_size, (5u64 * 2 * 128).div_ceil(5));
+            assert_eq!(parsed.metadata["profile"], "BDS16");
+        }
     }
 
     #[test]

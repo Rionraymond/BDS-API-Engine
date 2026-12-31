@@ -2,9 +2,18 @@ name: BDS Player CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '**/*.md'
+      - 'docs/**'
   workflow_dispatch:
+concurrency:
+  group: bds-player-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
@@ -16,6 +25,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Cache npm package downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: ${{ runner.os }}-npm-${{ hashFiles('web/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-npm-
       - name: Cache Cargo dependencies and wasm-pack
         id: cargo-cache
         uses: actions/cache@v4
@@ -36,12 +52,201 @@ jobs:
         run: npm install --no-audit --no-fund
       - name: Run Rust tests
         run: cargo test --manifest-path rust/Cargo.toml
-      - name: Run player tests
+      - name: Report BDS16 OSR128 coefficient quality candidates
+        run: |
+          set -o pipefail
+          cargo test --release --manifest-path rust/Cargo.toml --test bds16_quality_candidate -- --ignored --nocapture | tee /tmp/bds16-coefficient-screen.txt
+      - name: Run BDS16 near-Nyquist stage-isolation diagnostic
+        run: |
+          set -o pipefail
+          cargo test --release --manifest-path rust/Cargo.toml --test bds16_quality_candidate bds16_near_nyquist_stage_isolation_is_reported -- --ignored --nocapture | tee /tmp/bds16-stage-isolation.txt
+      - name: Run BDS16 8x8x2 multistage decimator response sweep
+        run: |
+          set -o pipefail
+          cargo test --release --manifest-path rust/Cargo.toml --test bds16_multistage_decimator_research -- --ignored --nocapture | tee /tmp/bds16-multistage-decimator.txt
+      - name: Upload BDS16 multistage decimator research
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDS16-multistage-decimator-research
+          path: /tmp/bds16-multistage-decimator.txt
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Upload BDS16 stage-isolation diagnostic
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDS16-stage-isolation-diagnostic
+          path: /tmp/bds16-stage-isolation.txt
+          if-no-files-found: warn
+          retention-days: 30
+      - name: Validate local real-audio benchmark runner syntax
+        run: node --check web/scripts/benchmark-real-audio.mjs
+      - name: Install and verify FFmpeg for FLAC integration tests
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          command -v ffmpeg
+          ffmpeg -version | head -n 2
+      - name: Run player and FLAC integration tests
         working-directory: web
         run: npm test
+      - name: Assemble offline local real-audio benchmark kit
+        run: |
+          set -euo pipefail
+          kit=release/BDS16-Real-Audio-Benchmark
+          mkdir -p "$kit/pkg" "$kit/scripts" "$kit/src" "$kit/node_modules/@wasm-audio-decoders" "$kit/node_modules/@eshaz"
+          cp web/pkg/bds_core.js web/pkg/bds_core_bg.wasm "$kit/pkg/"
+          cp web/scripts/benchmark-real-audio.mjs "$kit/scripts/"
+          cp web/src/flac.js web/src/output.js "$kit/src/"
+          cp -R web/node_modules/@wasm-audio-decoders/. "$kit/node_modules/@wasm-audio-decoders/"
+          cp -R web/node_modules/@eshaz/. "$kit/node_modules/@eshaz/"
+          cp -R web/node_modules/codec-parser web/node_modules/simple-yenc "$kit/node_modules/"
+          printf '{"private":true,"type":"module"}\n' > "$kit/package.json"
+          cat > "$kit/README.txt" <<'EOF'
+          BDS16 REAL-AUDIO BENCHMARK KIT
+
+          Runs the exact Rust/WASM BDS16 encoder/decoder benchmark locally. Audio files remain on this computer and are not uploaded.
+
+          Requirements: Node.js 20 or newer. No npm install, Rust, wasm-pack, or internet connection is required after this kit is extracted.
+
+          Command Prompt / PowerShell:
+            node scripts/benchmark-real-audio.mjs results "C:\\Audio\\track1.flac" "C:\\Audio\\track2.flac"
+
+          Accepted inputs: FLAC and PCM WAV. The output directory contains BDS16-real-audio-benchmark.json and encoded .bds files.
+
+          Do not normalize the source files before testing. The runner uses BDS16 OSR128 and preserves the source signal level.
+          EOF
+          cat > "$kit/Run-Benchmark.bat" <<'EOF'
+          @echo off
+          cd /d "%~dp0"
+          where node >nul 2>nul || (echo Node.js 20+ is required. & pause & exit /b 1)
+          if "%~1"=="" (echo Usage: Run-Benchmark.bat results "C:\\Audio\\track.flac" [more files] & pause & exit /b 1)
+          node scripts\benchmark-real-audio.mjs %*
+          if errorlevel 1 pause
+          EOF
+          (cd release && zip -qr BDS16-Real-Audio-Benchmark.zip BDS16-Real-Audio-Benchmark)
+      - name: Upload offline local real-audio benchmark kit
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDS16-Real-Audio-Benchmark-Kit
+          path: release/BDS16-Real-Audio-Benchmark.zip
+          if-no-files-found: error
+          retention-days: 30
+      - name: Generate deterministic PCM WAV fixtures
+        working-directory: web
+        run: node scripts/generate-benchmark-fixtures.mjs /tmp/bds16-benchmark-fixture
+      - name: Smoke test offline benchmark kit
+        run: |
+          set -euo pipefail
+          node release/BDS16-Real-Audio-Benchmark/scripts/benchmark-real-audio.mjs /tmp/bds16-kit-smoke /tmp/bds16-benchmark-fixture/stereo-tone-48k.wav
+      - name: Run BDS16 multi-signal, coherent-tone, full-band, DC and stability benchmark suite
+        working-directory: web
+        run: |
+          set -euo pipefail
+          fixture=/tmp/bds16-benchmark-fixture
+          results=/tmp/bds16-benchmark-results
+          mkdir -p "$results"
+          node scripts/benchmark-real-audio.mjs "$results" "$fixture/stereo-tone-48k.wav" "$fixture/pink-noise-mono-44k.wav" "$fixture/hot-multitone-96k.wav" "$fixture/near-nyquist-multitone-44k.wav" "$fixture/high-level-near-nyquist-44k.wav" "$fixture/digital-silence-192k.wav" "$fixture/transient-stereo-48k.wav" "$fixture"/coherent-tone-*.wav
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const report = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (report.results.length !== 34) throw new Error("Expected 34 benchmark cases (7 general + 27 coherent tones)");
+            for (const result of report.results) {
+              if (result.frames_in !== result.frames_source_decoded || result.round_trip.frames !== result.frames_in) {
+                throw new Error("Frame accounting mismatch: " + result.file);
+              }
+              for (const key of ["error_rms", "error_peak", "decoded_peak"]) {
+                if (!Number.isFinite(result.round_trip[key])) throw new Error("Invalid " + key + " for " + result.file);
+              }
+              for (const channel of ["left", "right"]) {
+                const stats = result.encoder_stats[channel];
+                for (const key of ["peak_state_1", "peak_state_2", "symbol_mean"]) {
+                  if (!Number.isFinite(stats[key])) throw new Error("Invalid " + channel + "." + key + " for " + result.file);
+                }
+                if (stats.peak_state_1 >= 32 || stats.peak_state_2 >= 32 || stats.overload_count !== 0) {
+                  throw new Error("BDS16 modulator stability limit reached: " + result.file + " " + channel);
+                }
+              }
+              if (result.round_trip.frequency_response.windows < 1 ||
+                  result.round_trip.frequency_response.bands.length !== 5) {
+                throw new Error("Missing full-band spectral measurements: " + result.file);
+              }
+              if (!Number.isFinite(result.round_trip.dc_offset.added_left_ppm) ||
+                  !Number.isFinite(result.round_trip.dc_offset.added_right_ppm)) {
+                throw new Error("Invalid DC-offset delta: " + result.file);
+              }
+              if (result.file.includes("digital-silence") &&
+                  (result.round_trip.error_rms !== 0 ||
+                   result.round_trip.dc_offset.added_left_ppm !== 0 ||
+                   result.round_trip.dc_offset.added_right_ppm !== 0)) {
+                throw new Error("Digital silence must remain exactly zero: " + result.file);
+              }
+              if (result.file.includes("near-nyquist-multitone")) {
+                const topBand = result.round_trip.frequency_response.bands[4];
+                if (!(topBand.left_gain_db > -3 && topBand.right_gain_db > -3)) {
+                  throw new Error("Near-Nyquist source transfer attenuated excessively: " + JSON.stringify(topBand));
+                }
+              }
+              if (result.file.includes("high-level-near-nyquist")) {
+                for (const channel of ["left", "right"]) {
+                  if (result.encoder_stats[channel].overload_count !== 0 ||
+                      result.encoder_stats[channel].peak_state_1 >= 32 ||
+                      result.encoder_stats[channel].peak_state_2 >= 32) {
+                    throw new Error("High-level near-Nyquist modulator instability: " + channel + " " + result.file);
+                  }
+                }
+              }
+              console.log(result.file, "SNR:", result.round_trip.snr_db, "dB",
+                "DC added ppm L/R:", result.round_trip.dc_offset.added_left_ppm.toFixed(4),
+                result.round_trip.dc_offset.added_right_ppm.toFixed(4),
+                "transfer bands:", result.round_trip.frequency_response.bands.map(b => b.combined_gain_db),
+                "uncorrelated noise/source:", result.round_trip.frequency_response.bands.map(b => b.combined_noise_to_source_db));
+            }
+            const coherent = report.results.filter(result => result.file.startsWith("coherent-tone-bin-"));
+            if (coherent.length !== 27) throw new Error("Expected 27 coherent single-tone measurements");
+            const nearNyquistWarnings = [];
+            for (const result of coherent) {
+              const match = result.file.match(/^coherent-tone-bin-(\d+)-amp-(\d+)\.wav$/);
+              const response = result.round_trip.coherent_tone_response;
+              if (!match || !response || response.bin !== Number(match[1]) ||
+                  !Number.isFinite(response.gain_db) || !Number.isFinite(response.phase_degrees)) {
+                throw new Error("Missing or invalid coherent-tone response: " + result.file);
+              }
+              const fractionOfNyquist = response.bin / 4096;
+              if (fractionOfNyquist <= 0.90 && Math.abs(response.gain_db) > 0.5) {
+                throw new Error("Coherent passband gain outside +/-0.5 dB: " + result.file +
+                  " " + response.gain_db + " dB");
+              }
+              if (Math.abs(response.gain_db) > 0.5 || result.round_trip.decoded_peak > 1) {
+                nearNyquistWarnings.push({file: result.file, gain_db: response.gain_db,
+                  decoded_peak: result.round_trip.decoded_peak,
+                  over_full_scale_samples: result.round_trip.decoded_over_full_scale_samples,
+                  peak_state: result.encoder_stats.left.peak_state_1});
+              }
+              console.log("COHERENT", result.file, "frequency:", response.frequency_hz.toFixed(2),
+                "Hz gain:", response.gain_db.toFixed(4), "dB phase:",
+                response.phase_degrees.toFixed(4), "deg decoded peak:",
+                result.round_trip.decoded_peak.toFixed(6), "samples >1:",
+                result.round_trip.decoded_over_full_scale_samples);
+            }
+            console.log("NEAR-NYQUIST QUALIFICATION WARNINGS:", JSON.stringify(nearNyquistWarnings));
+          ' "$results/BDS16-real-audio-benchmark.json"
+      - name: Upload BDS16 benchmark reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDS16-quality-benchmark-report
+          path: |
+            /tmp/bds16-benchmark-results/BDS16-real-audio-benchmark.json
+            /tmp/bds16-coefficient-screen.txt
+          if-no-files-found: warn
+          retention-days: 30
       - name: Build player
         working-directory: web
-        run: npm run build
+        run: npm run build:web
       - name: Assemble portable Windows package
         run: |
           mkdir -p release/BDS-Player-Windows/dist

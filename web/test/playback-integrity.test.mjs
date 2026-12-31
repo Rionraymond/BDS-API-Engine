@@ -92,3 +92,23 @@ test("playback integrity rejects invalid payload geometry at construction", () =
     assert.throws(() => new BdsPlaybackIntegrity(options), /Invalid BDS1 playback integrity geometry/);
   }
 });
+
+test("playback integrity accepts BDS16 OSR128 geometry", () => {
+  const frameCount = 1;
+  const channels = 2;
+  const osr = 128;
+  const symbolCount = BigInt(frameCount) * BigInt(channels) * BigInt(osr);
+  const payloadSize = Number((symbolCount + 4n) / 5n);
+  const payload = new Uint8Array(payloadSize);
+  const paddingCount = payloadSize * 5 - Number(symbolCount);
+  if (paddingCount > 0) {
+    let last = 0;
+    for (let i = 0; i < 5; i += 1) last = last * 3 + (i >= 5 - paddingCount ? 1 : 0);
+    payload[payloadSize - 1] = last;
+  }
+  const integrity = new BdsPlaybackIntegrity({
+    payloadSize, expectedCrc32: crc32Bytes(payload), frameCount, channels, osr,
+  });
+  integrity.update(0, payload);
+  assert.equal(integrity.finalize(), crc32Bytes(payload));
+});

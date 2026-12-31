@@ -11,3 +11,16 @@ test("streaming payload validation rejects truncated reads and supports cancella
 test("streaming payload validation rejects invalid chunk sizes and geometry",async()=>{const{bds,file}=makeFixture();await assert.rejects(validateBdsPayload(file,bds,{chunkSize:0}),/chunk size/);for(const x of[{...bds,payloadOffset:-1},{...bds,payloadOffset:Number.MAX_SAFE_INTEGER},{...bds,payloadOffset:45},{...bds,channels:1},{...bds,osr:16},{...bds,payloadCrc32:-1},{...bds,payloadSize:12}])await assert.rejects(validateBdsPayload(file,x),/Invalid BDS1 integrity validation geometry|does not match its radix-3 frame geometry/);});
 test("streaming payload validation rejects CRC mismatch and non-neutral padding",async()=>{const{file,bds}=makeFixture();await assert.rejects(validateBdsPayload(file,{...bds,payloadCrc32:(bds.payloadCrc32^1)>>>0}),/CRC32 mismatch/);const bad=makeFixture(242);await assert.rejects(validateBdsPayload(bad.file,bad.bds),/non-neutral radix-3 padding/);});
 test("streaming payload validation rejects invalid radix-3 bytes before reporting progress",async()=>{const payload=new Uint8Array(13);payload[12]=241;const expectedCrc=crc32Bytes(payload);payload[0]=243;const bds={payloadOffset:44,payloadSize:13,payloadCrc32:expectedCrc,frameCount:1,channels:2,osr:32},progress=[],file={size:57,slice(start,end){return{arrayBuffer:async()=>payload.slice(start-44,end-44).buffer};}};await assert.rejects(validateBdsPayload(file,bds,{chunkSize:5,onProgress:v=>progress.push(v)}),/invalid radix-3 byte/);assert.deepEqual(progress,[]);});
+
+test("streaming payload validation accepts BDS16 OSR128 geometry",async()=>{
+  const frameCount=1,channels=2,osr=128;
+  const symbols=BigInt(frameCount)*BigInt(channels)*BigInt(osr);
+  const payloadSize=Number((symbols+4n)/5n);
+  const payload=new Uint8Array(payloadSize);
+  const paddingCount=payloadSize*5-Number(symbols);
+  if(paddingCount>0){let last=0;for(let i=0;i<5;i+=1)last=last*3+(i>=5-paddingCount?1:0);payload[payloadSize-1]=last;}
+  const bds={payloadOffset:44,payloadSize,payloadCrc32:crc32Bytes(payload),frameCount,channels,osr};
+  const file={size:44+payloadSize,slice(start,end){return{arrayBuffer:async()=>payload.slice(start-44,end-44).buffer};}};
+  const result=await validateBdsPayload(file,bds,{chunkSize:17});
+  assert.deepEqual(result,{crc32:bds.payloadCrc32,payloadBytes:payloadSize});
+});

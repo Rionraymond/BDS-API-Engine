@@ -314,8 +314,9 @@ fn decoder_filter_design(
     osr: usize, sample_rate: u32, metadata: &Value,
 ) -> Result<crate::dsp::FirDesign, DecoderError> {
     if let Some(filter) = metadata.get("interpolator_filter") {
+        let revision = filter.get("revision").and_then(Value::as_u64);
         if filter.get("design").and_then(Value::as_str) != Some("kaiser-windowed-sinc")
-            || filter.get("revision").and_then(Value::as_u64) != Some(2) {
+            || (revision != Some(2) && revision != Some(3)) {
             return Err(DecoderError::FilterMetadataMismatch);
         }
         let cutoff = filter.get("source_cutoff_hz").and_then(Value::as_f64)
@@ -324,6 +325,20 @@ fn decoder_filter_design(
             .ok_or(DecoderError::FilterMetadataMismatch)?;
         let attenuation = filter.get("attenuation_target_db").and_then(Value::as_f64)
             .ok_or(DecoderError::FilterMetadataMismatch)?;
+        if revision == Some(3) {
+            let nyquist = sample_rate as f64 / 2.0;
+            let stored_nyquist = filter.get("source_nyquist_hz").and_then(Value::as_f64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            let stopband = filter.get("stopband_edge_hz").and_then(Value::as_f64)
+                .ok_or(DecoderError::FilterMetadataMismatch)?;
+            if filter.get("passband_policy").and_then(Value::as_str)
+                    != Some("full_source_nyquist")
+                || (stored_nyquist - nyquist).abs() > 1e-9
+                || (cutoff - nyquist).abs() > 1e-9
+                || (stopband - (cutoff + transition)).abs() > 1e-9 {
+                return Err(DecoderError::FilterMetadataMismatch);
+            }
+        }
         let design = design_interpolator_for_rate(
             osr, sample_rate, Some(cutoff), Some(transition), attenuation,
         )?;
@@ -487,6 +502,25 @@ mod tests {
     use crate::Profile;
     use std::io::Cursor;
 
+    #[test]
+    fn decoder_keeps_legacy_revision2_filter_metadata_readable() {
+        let metadata = serde_json::json!({
+            "interpolator_filter": {
+                "design": "kaiser-windowed-sinc",
+                "revision": 2,
+                "source_cutoff_hz": 21_600.0,
+                "transition_hz": 2_400.0,
+                "attenuation_target_db": 80.0,
+                "tap_count": 6_529,
+                "group_delay_output_samples": 3_264.0
+            }
+        });
+        let design = decoder_filter_design(64, 48_000, &metadata).unwrap();
+        assert_eq!(design.source_cutoff_hz, 21_600.0);
+        assert_eq!(design.transition_hz, 2_400.0);
+        assert_eq!(design.taps.len(), 6_529);
+    }
+
     fn encoded(profile: Profile, rate: u32, frames: usize) -> (Vec<u8>, Vec<f64>, Vec<f64>) {
         let left: Vec<f64> = (0..frames).map(|i| 0.23 * (2.0 * std::f64::consts::PI * 7.0 * i as f64 / frames as f64).sin()).collect();
         let right: Vec<f64> = (0..frames).map(|i| 0.17 * (2.0 * std::f64::consts::PI * 11.0 * i as f64 / frames as f64 + 0.2).sin()).collect();
@@ -497,8 +531,8 @@ mod tests {
     }
 
     #[test]
-    fn decoder_emits_exact_frames_for_short_and_long_bds4_bds8_files() {
-        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000)] {
+    fn decoder_emits_exact_frames_for_short_and_long_bds4_bds8_bds16_files() {
+        for (profile, rate) in [(Profile::Bds4, 44_100), (Profile::Bds8, 48_000), (Profile::Bds16, 48_000)] {
             for frames in [3usize, 257] {
                 let (bytes, _, _) = encoded(profile, rate, frames);
                 let mut decoder = BdsStreamDecoder::new(Cursor::new(bytes.clone())).unwrap();
@@ -519,7 +553,8 @@ mod tests {
                 assert_eq!(whole.right, right);
                 assert_eq!(whole.frame_count, frames as u64);
                 assert_eq!(whole.metadata["interpolator_filter"]["design"], "kaiser-windowed-sinc");
-                assert_eq!(whole.metadata["interpolator_filter"]["revision"], 2);
+                assert_eq!(whole.metadata["interpolator_filter"]["revision"], 3);
+                assert_eq!(whole.metadata["interpolator_filter"]["passband_policy"], "full_source_nyquist");
             }
         }
     }
@@ -529,6 +564,7 @@ mod tests {
         for (profile, rate, osr) in [
             (Profile::Bds4, 44_100, 32usize),
             (Profile::Bds8, 48_000, 64usize),
+            (Profile::Bds16, 48_000, 128usize),
         ] {
             let (bytes, pcm_left, pcm_right) = encoded(profile, rate, 257);
             let parsed = crate::parse_bds(&bytes).unwrap();
