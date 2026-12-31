@@ -115,6 +115,7 @@ fn bds16_44k_high_level_near_nyquist_feedback_grid_is_reported() {
         ("first-0.70", 0.70, 0.00),
         ("first-0.80", 0.80, 0.00),
         ("first-0.90", 0.90, 0.00),
+        ("first-1.00-integrator", 1.00, 0.00),
         ("second-sum0.90-a0.10", 0.10, 0.80),
         ("second-sum0.90-a0.20", 0.20, 0.70),
         ("second-sum0.95-a0.10", 0.10, 0.85),
