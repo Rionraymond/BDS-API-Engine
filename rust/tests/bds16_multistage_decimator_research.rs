@@ -69,6 +69,25 @@ fn decimate_by_two(input: &[f64], taps: &[f64]) -> Vec<f64> {
     output
 }
 
+fn decimate_by_factor(input: &[f64], taps: &[f64], factor: usize) -> Vec<f64> {
+    assert!(factor >= 2);
+    let mid = (taps.len() / 2) as isize;
+    let output_len = input.len().div_ceil(factor);
+    let mut output = vec![0.0; output_len];
+    for (out_index, value) in output.iter_mut().enumerate() {
+        let center = (out_index * factor) as isize;
+        let mut sum = 0.0;
+        for (tap_index, tap) in taps.iter().enumerate() {
+            let source_index = center + tap_index as isize - mid;
+            if source_index >= 0 && (source_index as usize) < input.len() {
+                sum += tap * input[source_index as usize];
+            }
+        }
+        *value = sum;
+    }
+    output
+}
+
 fn response_db(taps: &[f64], sample_rate: f64, frequency: f64) -> f64 {
     let mid = (taps.len() / 2) as f64;
     let mut real = 0.0;
@@ -95,7 +114,7 @@ fn measure_amplitude(samples: &[f64], rate: f64, frequency: f64, margin: usize) 
 }
 
 #[test]
-#[ignore = "offline BDS16 multistage response sweep; run in dedicated CI step"]
+#[ignore = "offline BDS16 8x8x2 multistage response sweep; run in dedicated CI step"]
 fn bds16_seven_stage_decimator_preserves_music_band_and_reports_cost() {
     const OSR: usize = 128;
     const RATE: f64 = 44_100.0;
@@ -141,14 +160,17 @@ fn bds16_seven_stage_decimator_preserves_music_band_and_reports_cost() {
                 let mut total_taps = 0usize;
                 let mut total_macs = 0u64;
                 let mut cascade_gain_db = 0.0;
-                for _stage in 0..7 {
-                    let stop_hz = stage_rate / 4.0;
+                for factor in [8usize, 8, 2] {
+                    // Every stage suppresses the complete band above its new
+                    // Nyquist. The later stages remove intermediate aliases.
+                    let stop_hz = stage_rate / (2.0 * factor as f64);
                     let taps = design_stage(stage_rate, 0.99 * RATE / 2.0, stop_hz, ATTENUATION_DB);
                     cascade_gain_db += response_db(&taps, stage_rate, frequency);
                     total_taps += taps.len();
-                    total_macs += ((stage_input.len() / 2) as u64) * (taps.len() as u64);
-                    stage_input = decimate_by_two(&stage_input, &taps);
-                    stage_rate /= 2.0;
+                    let output_len = stage_input.len().div_ceil(factor);
+                    total_macs += (output_len as u64) * (taps.len() as u64);
+                    stage_input = decimate_by_factor(&stage_input, &taps, factor);
+                    stage_rate /= factor as f64;
                 }
                 assert_eq!(stage_input.len(), FRAMES, "decimator must return exact PCM frame count");
 
