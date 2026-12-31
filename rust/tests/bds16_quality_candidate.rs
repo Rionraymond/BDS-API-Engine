@@ -450,7 +450,7 @@ fn bds16_near_nyquist_stage_isolation_is_reported() {
         }
         let filtered_re = symbol_re * fir_re - symbol_im * fir_im;
         let filtered_im = symbol_re * fir_im + symbol_im * fir_re;
-        let delay_phase = omega * gd as f64;
+        let delay_phase = omega * (2 * gd) as f64;
         let rotation_re = delay_phase.cos();
         let rotation_im = delay_phase.sin();
         alias_sum_re += filtered_re * rotation_re - filtered_im * rotation_im;
