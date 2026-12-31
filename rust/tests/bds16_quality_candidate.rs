@@ -401,6 +401,69 @@ fn bds16_near_nyquist_stage_isolation_is_reported() {
     let decoded_amp = 2.0 * decoded_real.hypot(decoded_imag) / count as f64;
     let end_to_end_gain_db = 20.0 * (decoded_amp / source_amp).log10();
 
+    // Predict the decimated PCM tone by summing every high-rate symbol
+    // spectral component at f + k*Fs that aliases to this PCM frequency.
+    // This directly tests whether out-of-band ternary energy explains the
+    // excess fundamental, while preserving the actual FIR phase and delay.
+    let gd = design.group_delay_output_samples.round() as usize;
+    let alias_start = margin * OSR + gd;
+    let alias_end = (FRAMES - margin) * OSR + gd;
+    let alias_count = alias_end - alias_start;
+    let mut alias_sum_re = 0.0;
+    let mut alias_sum_im = 0.0;
+    for alias in -64_i32..64_i32 {
+        let alias_frequency = FREQUENCY + alias as f64 * RATE;
+        let omega = 2.0 * std::f64::consts::PI * alias_frequency
+            / (RATE * OSR as f64);
+        let step_re = omega.cos();
+        let step_im = omega.sin();
+        let mut phase_re = (omega * alias_start as f64).cos();
+        let mut phase_im = (omega * alias_start as f64).sin();
+        let (mut symbol_re, mut symbol_im) = (0.0, 0.0);
+        for (offset, index) in (alias_start..alias_end).enumerate() {
+            let value = symbols[index] as f64;
+            symbol_re += value * phase_re;
+            symbol_im -= value * phase_im;
+            let next_re = phase_re * step_re - phase_im * step_im;
+            phase_im = phase_re * step_im + phase_im * step_re;
+            phase_re = next_re;
+            if offset % 4096 == 4095 {
+                let norm = phase_re.hypot(phase_im);
+                phase_re /= norm;
+                phase_im /= norm;
+            }
+        }
+        symbol_re *= 2.0 / alias_count as f64;
+        symbol_im *= 2.0 / alias_count as f64;
+
+        let mut fir_re = 0.0;
+        let mut fir_im = 0.0;
+        let mut tap_phase_re = 1.0;
+        let mut tap_phase_im = 0.0;
+        for tap in &design.taps {
+            let coefficient = *tap / OSR as f64;
+            fir_re += coefficient * tap_phase_re;
+            fir_im -= coefficient * tap_phase_im;
+            let next_re = tap_phase_re * step_re - tap_phase_im * step_im;
+            tap_phase_im = tap_phase_re * step_im + tap_phase_im * step_re;
+            tap_phase_re = next_re;
+        }
+        let filtered_re = symbol_re * fir_re - symbol_im * fir_im;
+        let filtered_im = symbol_re * fir_im + symbol_im * fir_re;
+        let delay_phase = omega * gd as f64;
+        let rotation_re = delay_phase.cos();
+        let rotation_im = delay_phase.sin();
+        alias_sum_re += filtered_re * rotation_re - filtered_im * rotation_im;
+        alias_sum_im += filtered_re * rotation_im + filtered_im * rotation_re;
+    }
+    let decoded_phasor_re = 2.0 * decoded_real / count as f64;
+    let decoded_phasor_im = -2.0 * decoded_imag / count as f64;
+    let alias_sum_amp = alias_sum_re.hypot(alias_sum_im);
+    let alias_prediction_error = (decoded_phasor_re - alias_sum_re)
+        .hypot(decoded_phasor_im - alias_sum_im);
+    let alias_prediction_error_db =
+        20.0 * (alias_prediction_error / decoded_amp.max(1e-30)).log10();
+
     // Research-only anti-alias candidate: keep the PCM passband through
     // 0.91*Nyquist and complete the transition by source Nyquist. This is
     // intentionally separate from the interpolation design (whose transition
@@ -457,7 +520,7 @@ fn bds16_near_nyquist_stage_isolation_is_reported() {
         20.0 * (decoded_amp / symbol_fundamental_expected_amp).log10();
 
     eprintln!(
-        "BDS16_STAGE_ISOLATION frequency_hz={FREQUENCY:.1} source_amp={source_amp:.6} interpolated_amp={interpolated_amplitude:.6} symbol_fundamental={symbol_fundamental:.6} modulator_gain_db={:.4} reconstruction_fir_gain_db={:.4} decoded_amp={decoded_amp:.6} end_to_end_gain_db={end_to_end_gain_db:.4} nonfundamental_output_excess_db={nonfundamental_output_excess_db:.4} peak_state={:.6} overloads={} original_fir_105db={original_105_db:.4} aa_candidate_taps={} aa_passband_90db={passband_90_db:.4} aa_transition_975db={transition_975_db:.4} aa_stopband_105db={stopband_105_db:.4} aa_decoded_amp={anti_alias_amp:.6} aa_end_to_end_gain_db={anti_alias_gain_db:.4}",
+        "BDS16_STAGE_ISOLATION frequency_hz={FREQUENCY:.1} source_amp={source_amp:.6} interpolated_amp={interpolated_amplitude:.6} symbol_fundamental={symbol_fundamental:.6} modulator_gain_db={:.4} reconstruction_fir_gain_db={:.4} decoded_amp={decoded_amp:.6} end_to_end_gain_db={end_to_end_gain_db:.4} nonfundamental_output_excess_db={nonfundamental_output_excess_db:.4} alias_sum_predicted_amp={alias_sum_amp:.6} alias_sum_prediction_error_db={alias_prediction_error_db:.4} peak_state={:.6} overloads={} original_fir_105db={original_105_db:.4} aa_candidate_taps={} aa_passband_90db={passband_90_db:.4} aa_transition_975db={transition_975_db:.4} aa_stopband_105db={stopband_105_db:.4} aa_decoded_amp={anti_alias_amp:.6} aa_end_to_end_gain_db={anti_alias_gain_db:.4}",
         20.0 * (symbol_fundamental / interpolated_amplitude).log10(),
         20.0 * fir_gain.log10(),
         modulator.stats().peak_state_1.max(modulator.stats().peak_state_2),
@@ -469,4 +532,5 @@ fn bds16_near_nyquist_stage_isolation_is_reported() {
         "linear reconstruction FIR is not unity at diagnostic tone: {fir_gain}");
     assert!(decoded_amp.is_finite() && end_to_end_gain_db.is_finite());
     assert!(nonfundamental_output_excess_db.is_finite());
+    assert!(alias_sum_amp.is_finite() && alias_prediction_error_db.is_finite());
 }
