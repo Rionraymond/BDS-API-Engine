@@ -82,3 +82,8 @@ Active branch: feature/bds16-osr128
 - Candidate D remains provisional, not qualified. The PR remains draft and must not be merged until near-Nyquist gain/overshoot is resolved or a documented, evidence-based acceptance envelope is agreed.
 
 - Follow-up workflow regex correction was pushed in commit 6f1999207b0bb93394a20513a1c89d84d61b7090; the in-flight run 52865772109 was triggered from the immediately preceding commit and is not sufficient to validate that correction. A fresh PR CI run is required against the current branch head.
+
+## Additional first-order candidate screen — 2026-12-31
+
+- Added a unity-feedback first-order candidate (`feedback_1=1.0`, `feedback_2=0.0`) to the existing 44.1 kHz / 21.5 kHz / 0.85-amplitude research grid. This candidate is mathematically distinct from the previously rejected 0.8 first-order candidate: unity feedback restores the integrator's DC error-correction condition.
+- The candidate is research-only and is not selected by the production encoder. A fresh CI run is required to measure reconstructed SNR, state peaks, overloads, and full regression behavior before any promotion decision.
