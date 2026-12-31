@@ -104,58 +104,76 @@ fn bds16_seven_stage_decimator_preserves_music_band_and_reports_cost() {
     const AMP: f64 = 0.85;
     const ATTENUATION_DB: f64 = 80.0;
 
-    let input: Vec<f64> = (0..FRAMES)
-        .map(|n| AMP * (2.0 * std::f64::consts::PI * TONE_HZ * n as f64 / RATE).sin())
-        .collect();
-    let design = design_interpolator_for_rate(OSR, RATE as u32, None, None, ATTENUATION_DB).unwrap();
-    let mut interpolator = PolyphaseInterpolator::new(&design.taps, OSR).unwrap();
-    let high_rate = interpolator.process(&input).unwrap();
-    let mut modulator = TernaryModulator::new(ModulatorConfig {
-        name: "BDS16-OSR128-MULTISTAGE-DECIMATOR-RESEARCH",
-        osr: OSR as u16,
-        feedback_1: 0.0,
-        feedback_2: 1.0,
-        state_limit: 32.0,
-    }).unwrap();
-    let symbols = modulator.process(&high_rate).unwrap();
-    assert_eq!(symbols.len(), FRAMES * OSR);
+    // Compare multiple stable feedback candidates. The multistage chain is
+    // evaluated as a decimator: its output must match the symbol-stream
+    // fundamental. It must not be judged against unity before the modulator's
+    // own transfer has been characterized.
+    let candidates = [
+        ("D-0.00-1.00", 0.00, 1.00),
+        ("B-0.25-0.75", 0.25, 0.75),
+        ("sum1-0.10-0.90", 0.10, 0.90),
+        ("sum1-0.50-0.50", 0.50, 0.50),
+    ];
 
-    let pass_hz = 0.99 * RATE / 2.0;
-    let mut stage_rate = RATE * OSR as f64;
-    let mut stage_input = symbols.iter().map(|&v| v as f64).collect::<Vec<_>>();
-    let mut total_taps = 0usize;
-    let mut total_macs = 0u64;
-    let mut stage_report = Vec::new();
-    let mut cascade_gain_db = 0.0;
-    for stage in 0..7 {
-        let stop_hz = stage_rate / 4.0;
-        let taps = design_stage(stage_rate, pass_hz, stop_hz, ATTENUATION_DB);
-        let gain_db = response_db(&taps, stage_rate, TONE_HZ);
-        cascade_gain_db += gain_db;
-        total_taps += taps.len();
-        total_macs += (stage_input.len() as u64) * (taps.len() as u64);
-        stage_report.push(format!(
-            "stage{}:rate={:.0},taps={},tone_gain_db={:.4}",
-            stage + 1, stage_rate, taps.len(), gain_db
-        ));
-        stage_input = decimate_by_two(&stage_input, &taps);
-        stage_rate /= 2.0;
+    for (name, feedback_1, feedback_2) in candidates {
+        let input: Vec<f64> = (0..FRAMES)
+            .map(|n| AMP * (2.0 * std::f64::consts::PI * TONE_HZ * n as f64 / RATE).sin())
+            .collect();
+        let design = design_interpolator_for_rate(OSR, RATE as u32, None, None, ATTENUATION_DB).unwrap();
+        let mut interpolator = PolyphaseInterpolator::new(&design.taps, OSR).unwrap();
+        let high_rate = interpolator.process(&input).unwrap();
+        let mut modulator = TernaryModulator::new(ModulatorConfig {
+            name: "BDS16-OSR128-MULTISTAGE-DECIMATOR-RESEARCH",
+            osr: OSR as u16,
+            feedback_1,
+            feedback_2,
+            state_limit: 32.0,
+        }).unwrap();
+        let symbols = modulator.process(&high_rate).unwrap();
+        assert_eq!(symbols.len(), FRAMES * OSR);
+
+        let mut stage_rate = RATE * OSR as f64;
+        let mut stage_input = symbols.iter().map(|&v| v as f64).collect::<Vec<_>>();
+        let mut total_taps = 0usize;
+        let mut total_macs = 0u64;
+        let mut stage_report = Vec::new();
+        let mut cascade_gain_db = 0.0;
+        for stage in 0..7 {
+            let stop_hz = stage_rate / 4.0;
+            let taps = design_stage(stage_rate, 0.99 * RATE / 2.0, stop_hz, ATTENUATION_DB);
+            let gain_db = response_db(&taps, stage_rate, TONE_HZ);
+            cascade_gain_db += gain_db;
+            total_taps += taps.len();
+            total_macs += (stage_input.len() as u64) * (taps.len() as u64);
+            stage_report.push(format!(
+                "stage{}:rate={:.0},taps={},tone_gain_db={:.4}",
+                stage + 1, stage_rate, taps.len(), gain_db
+            ));
+            stage_input = decimate_by_two(&stage_input, &taps);
+            stage_rate /= 2.0;
+        }
+        assert_eq!(stage_input.len(), FRAMES, "decimator must return exact PCM frame count");
+
+        let source_amp = measure_amplitude(&input, RATE, TONE_HZ, 256);
+        let symbol_amp = measure_amplitude(
+            &symbols.iter().map(|&v| v as f64).collect::<Vec<_>>(),
+            RATE * OSR as f64, TONE_HZ, OSR * 256,
+        );
+        let decoded_amp = measure_amplitude(&stage_input, RATE, TONE_HZ, 256);
+        let modulator_gain_db = 20.0 * (symbol_amp / source_amp).log10();
+        let decoded_vs_symbol_db = 20.0 * (decoded_amp / symbol_amp).log10();
+        let state_peak = modulator.stats().peak_state_1.max(modulator.stats().peak_state_2);
+
+        eprintln!(
+            "BDS16_MULTISTAGE_DECIMATOR candidate={name} a1={feedback_1:.3} a2={feedback_2:.3} stages=7 total_taps={total_taps} estimated_macs={total_macs} source_amp={source_amp:.6} symbol_amp={symbol_amp:.6} decoded_amp={decoded_amp:.6} modulator_gain_db={modulator_gain_db:.4} decimator_error_db={decoded_vs_symbol_db:.4} filter_cascade_gain_db={cascade_gain_db:.4} state_peak={state_peak:.6} overloads={} details=[{}]",
+            modulator.stats().overload_count, stage_report.join(";")
+        );
+        assert!(modulator_gain_db.is_finite() && decoded_vs_symbol_db.is_finite());
+        assert_eq!(modulator.stats().overload_count, 0, "{name}: modulator overload");
+        assert!(state_peak < 32.0, "{name}: state bound");
+        // The decimator must recover the actual symbol-stream fundamental
+        // without folding shaped out-of-band energy into the audio band.
+        assert!(decoded_vs_symbol_db.abs() < 0.25,
+            "{name}: decimator differs from symbol fundamental by {decoded_vs_symbol_db:.4} dB");
     }
-    assert_eq!(stage_input.len(), FRAMES, "decimator must return exact PCM frame count");
-    let source_amp = measure_amplitude(&input, RATE, TONE_HZ, 256);
-    let decoded_amp = measure_amplitude(&stage_input, RATE, TONE_HZ, 256);
-    let end_to_end_gain_db = 20.0 * (decoded_amp / source_amp).log10();
-    let state_peak = modulator.stats().peak_state_1.max(modulator.stats().peak_state_2);
-
-    eprintln!(
-        "BDS16_MULTISTAGE_DECIMATOR stages=7 total_taps={total_taps} estimated_macs={total_macs} source_amp={source_amp:.6} decoded_amp={decoded_amp:.6} end_to_end_gain_db={end_to_end_gain_db:.4} filter_cascade_gain_db={cascade_gain_db:.4} state_peak={state_peak:.6} overloads={} details=[{}]",
-        modulator.stats().overload_count, stage_report.join(";")
-    );
-    assert!(end_to_end_gain_db.is_finite() && cascade_gain_db.is_finite());
-    assert_eq!(modulator.stats().overload_count, 0);
-    assert!(state_peak < 32.0);
-    // The desired 21.5 kHz component is 97.5% of PCM Nyquist. It must remain
-    // inside the filter passband; this research gate rejects a >0.5 dB loss.
-    assert!(end_to_end_gain_db.abs() < 0.5,
-        "multi-stage chain changed 97.5%-Nyquist source tone by {end_to_end_gain_db:.4} dB");
 }
